@@ -58,6 +58,13 @@ class ExportTests(unittest.TestCase):
             git('add', '.')
             git('commit', '--quiet', '-m', 'First')
             first = git('rev-parse', 'HEAD')
+            expected = ['part-0001', 'part-0002', 'part-0003']
+            self.assertEqual(exporter.available_branches(repo, expected), {})
+            git('update-ref', 'refs/remotes/origin/main', first)
+            git('update-ref', 'refs/remotes/origin/part-0001', first)
+            git('update-ref', 'refs/remotes/origin/part-0003', first)
+            self.assertEqual(exporter.available_branches(repo, expected),
+                             {'part-0001': first, 'part-0003': first})
             (repo/'pages/one.html').write_bytes(page('<h1>Second</h1>'))
             git('add', '.')
             git('commit', '--quiet', '-m', 'Second')

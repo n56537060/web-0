@@ -116,6 +116,13 @@ def read_pages(directory, commit):
         process.stdout.close()
 
 
+def available_branches(directory, expected):
+    refs = git(directory, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/remotes/origin/')
+    heads = {ref.removeprefix('refs/remotes/origin/'): oid
+             for ref, oid in (line.split() for line in refs.splitlines())}
+    return {branch: heads[branch] for branch in expected if branch in heads}
+
+
 def export(owner, repository, branches, output_dir):
     token = os.environ.get('REPORT_TOKEN', '')
     if token:
@@ -132,13 +139,16 @@ def export(owner, repository, branches, output_dir):
         directory = Path(temporary) / 'repository'
         subprocess.run(['git', 'clone', '--depth=1', '--no-single-branch', '--no-checkout',
                         '--no-tags', remote, str(directory)], check=True)
-        heads = {}
-        for branch in expected:
-            heads[branch] = git(directory, 'rev-parse', '--verify', f'refs/remotes/origin/{branch}^{{commit}}')
+        heads = available_branches(directory, expected)
+        summary['expectedBranches'] = len(expected)
+        summary['availableBranches'] = len(heads)
+        summary['missingBranches'] = [branch for branch in expected if branch not in heads]
+        if summary['missingBranches']:
+            print('Exporting available branches; missing: ' + ', '.join(summary['missingBranches']), flush=True)
         with gzip.open(target, 'wt', encoding='utf-8', newline='\n') as output:
             output.write("-- PostgreSQL export of stored HTML\nSET client_encoding = 'UTF8';\nSET standard_conforming_strings = on;\nBEGIN;\n")
             output.write('CREATE TABLE IF NOT EXISTS pages (url text PRIMARY KEY, title text, rating_percent integer CHECK (rating_percent BETWEEN 0 AND 100));\n')
-            for branch in expected:
+            for branch in heads:
                 counts = {'branch': branch, 'commit': heads[branch], 'exported': 0, 'failed': 0, 'removed': 0}
                 rows = []
                 for name, raw in read_pages(directory, heads[branch]):

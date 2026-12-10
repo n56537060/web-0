@@ -32,7 +32,7 @@ jobs:
         run: |
           tag="sql-export-${GITHUB_RUN_ID}"
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "SQL export $GITHUB_RUN_ID" --notes "PostgreSQL exports: URL, title and rating_percent. Unknown ratings are NULL. Failed and removed pages are excluded. JSON files record counts and source commits."
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "SQL export $GITHUB_RUN_ID" --notes "PostgreSQL exports: URL, title and rating_percent. Unknown ratings are NULL. Failed and removed pages are excluded. Available partition branches are exported even when processing is incomplete. JSON files record missing branches, counts and source commits."
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
   export:
