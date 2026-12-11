@@ -1,7 +1,7 @@
 # Static Stremio catalogue
 
 This is independent of the existing Docker player and `videoteka-catalog` Pages site.
-No Pages Functions, server-side playback, SKTorrent account, cookies, or passkeys.
+Only search uses a Pages Function. No server-side playback, SKTorrent account, cookies, or passkeys.
 The existing trial addon is unchanged.
 
 ## Data flow
@@ -10,7 +10,7 @@ The existing trial addon is unchanged.
 2. `stremio.yml` downloads complete published CSFD and SKTorrent catalogue releases using the existing `publish_catalog.py`. SHA256, byte sizes, row counts, and repository counts are checked.
 3. An isolated PostgreSQL 17 service exists only for this build. The `import/` scripts are the unchanged catalogue importer/link rules from `videoteka-mvp` at commit `40a7bda`. No connection to the user's database or watch history. Update this copy explicitly if matching rules change.
 4. `export_snapshot.py` joins linked records and reads `file_index` from the original torrent JSON. It never uses the filtered `files.ordinal` as a torrent index. Missing indices fail the build: regenerate the SKTorrent release first.
-5. The static addon is built into a root and four data sites listed in `sites.json`. Movies have metadata and stream files; series embed streams in their episode metadata. Catalogues are newest-first, 100 items per page; no arbitrary search. CSFD ratings are described as CSFD, not IMDb. Seed/leech counts are historical observations.
+5. The static addon is built into a root and four data sites listed in `sites.json`. Movies have metadata and stream files; series embed streams in their episode metadata. Catalogues are newest-first, 100 items per page; search is served separately by the root Function. CSFD ratings are described as CSFD, not IMDb. Seed/leech counts are historical observations.
 6. All sites are checked against 20,000 files and 25 MiB per file before deployment. Data sites deploy first, the root last. Cloudflare cannot atomically deploy multiple projects; updates can briefly show data from adjacent catalogue versions. Existing data sites are not deleted on a failed deployment.
 
 ## Automation
