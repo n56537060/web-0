@@ -1,6 +1,11 @@
 name: Distribute sitemap
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "17 1 * * *"
+concurrency:
+  group: daily-sitemap
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
