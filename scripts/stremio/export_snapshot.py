@@ -13,7 +13,7 @@ WITH sources AS (
 )
 SELECT row_to_json(r) FROM (
  SELECT lib.title_id,lib.title,lib.rating,lib.year,lib.kind,lib.poster,lib.genres,
- lib.available_at,t.url,s.sources FROM library lib JOIN titles t ON t.id=lib.title_id
+ lib.available_at,t.url,t.aliases,s.sources FROM library lib JOIN titles t ON t.id=lib.title_id
  JOIN sources s ON s.title_id=lib.title_id ORDER BY lib.available_at DESC,lib.title_id
 ) r; ROLLBACK;
 """

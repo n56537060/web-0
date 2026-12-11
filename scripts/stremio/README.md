@@ -35,3 +35,8 @@ node --test scripts/stremio/tests/*.test.mjs
 ```
 
 The initial parser was additionally checked against 455 stored HTML pages and actual torrent metadata: 1,757 exported video indices matched, including non-video files and series packs.
+
+## Search
+The root Pages deployment includes a search-only Function (`search-worker.mjs`, emitted as `_worker.js`). `_routes.json` invokes it only for `/catalog/{movie,series}/search/*`; all existing catalogue pages, metadata and streams remain static. The manifest advertises separate search catalogues with required `search`.
+
+Each build exports two static search indices containing small Stremio previews and normalized title aliases from CSFD. There are no torrents, credentials or user data in these indices. The Function loads an index through ASSETS once per warm isolate, ranks exact/prefix/substring/token matches, preserves newest-first ties and returns up to 100 results with skip pagination. Cold isolates reload the deployment's index; failed loads return 503 and can retry. Search responses allow CORS and cache for five minutes. No external source is queried. Reinstall the addon if the client keeps its old manifest.
