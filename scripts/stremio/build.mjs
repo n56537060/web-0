@@ -40,7 +40,7 @@ export function compile(snapshot,index,{origin,shards}){
   if(!groups.size)continue;
   const type=[...groups.values()].some(g=>g.episode>0)?'series':'movie',meta=metaFor(t,id,type,origin);
   if(type==='series'){
-   meta.videos=[...groups.values()].filter(g=>g.episode>0).sort((a,b)=>a.season-b.season||a.episode-b.episode).map(g=>({id:`${id}-${g.season}-${g.episode}`,title:g.title||`S${String(g.season).padStart(2,'0')}E${String(g.episode).padStart(2,'0')}`,season:g.season,episode:g.episode,overview:g.overview||undefined,runtime:g.runtime||undefined,thumbnail:g.thumbnail||t.thumbnail||t.background||undefined,released:g.released?`${g.released}T00:00:00.000Z`:undefined,streams:g.streams,available:true}));
+   meta.videos=[...groups.values()].filter(g=>g.episode>0).sort((a,b)=>a.season-b.season||a.episode-b.episode).map(g=>({id:`${id}-${g.season}-${g.episode}`,title:g.title||`S${String(g.season).padStart(2,'0')}E${String(g.episode).padStart(2,'0')}`,season:g.season,episode:g.episode,overview:g.overview||undefined,runtime:g.runtime||undefined,thumbnail:g.thumbnail||undefined,released:g.released?`${g.released}T00:00:00.000Z`:undefined,streams:g.streams,available:true}));
    videos+=meta.videos.length;
   }else{
    put(shard+1,`stream/movie/${id}.json`,{streams:[...groups.values()].flatMap(g=>g.streams)});videos++;

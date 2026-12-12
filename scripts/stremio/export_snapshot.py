@@ -5,13 +5,13 @@ QUERY="""BEGIN READ ONLY;
 WITH sources AS (
  SELECT l.title_id,json_agg(json_build_object(
  'season',l.season,'episode',l.episode,'episode_title',e.title,'episode_description',e.description,'episode_runtime',e.runtime,
- 'episode_thumbnail',coalesce(e.thumbnail,p.thumbnail,r.thumbnail),'episode_released',e.released,
+ 'episode_thumbnail',e.thumbnail,'episode_released',e.released,
  'path',f.path,'file_index',(t.files->(f.ordinal-1)->>'file_index')::integer,
  'torrent_id',t.id,'source_title',t.title,'seeds',t.seeds,'leeches',t.leeches
  ) ORDER BY l.season,l.episode,t.seeds DESC NULLS LAST,t.id,f.ordinal) AS sources
  FROM links l JOIN files f ON f.id=l.file_id JOIN torrents t ON t.id=f.torrent_id
  LEFT JOIN titles e ON e.id=l.episode_id
- LEFT JOIN titles p ON p.id=e.parent_id LEFT JOIN titles r ON r.id=l.title_id GROUP BY l.title_id
+ GROUP BY l.title_id
 )
 SELECT row_to_json(r) FROM (
  SELECT lib.title_id,lib.title,lib.rating,lib.year,lib.kind,lib.poster,lib.genres,

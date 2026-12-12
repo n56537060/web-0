@@ -19,5 +19,5 @@ test('episode metadata stays with its episode; missing premiere is never invente
  assert.equal(meta.background,t.background);assert.equal(meta.runtime,undefined);
  const [a,b]=meta.videos;
  assert.equal(a.overview,'Episode synopsis');assert.equal(a.runtime,'32 min');assert.equal(a.released,'2024-04-12T00:00:00.000Z');assert.equal(a.thumbnail,'https://example.com/pilot.jpg');
- assert.equal(b.released,undefined);assert.equal(b.overview,undefined);assert.equal(b.thumbnail,t.thumbnail);
+ assert.equal(b.released,undefined);assert.equal(b.overview,undefined);assert.equal(b.thumbnail,undefined);
 });
