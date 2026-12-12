@@ -18,7 +18,7 @@ function metaFor(t,id,type,origin){
  links:[...genreLinks(t,type,origin),
  ...(t.cast||[]).map(p=>({name:p.name,category:'Cast',url:p.url})),
  ...(t.directors||[]).map(p=>({name:p.name,category:'Directors',url:p.url})),
- {name:'\u010cSFD',category:'Informace',url:t.url}]};
+ {name:Number.isFinite(t.rating)?`\u010cSFD ${t.rating} %`:'\u010cSFD \u2014 nehodnoceno',category:'Hodnocen\u00ed',url:t.url}]};
 }
 export function compile(snapshot,index,{origin,shards}){
  if(snapshot.schema!==1||index.schema!==1)throw Error('Unsupported schema');
@@ -49,7 +49,7 @@ export function compile(snapshot,index,{origin,shards}){
   catalogs[type].push({id,type,name:t.title,poster:t.poster||undefined,posterShape:'poster',genres:t.genres||[],links:genreLinks(t,type,origin),releaseInfo:t.year?String(t.year):undefined});
   search[type].push({meta:{id,type,name:t.title,poster:t.poster||undefined,releaseInfo:t.year?String(t.year):undefined},names:[...new Set([t.title,...(t.aliases||[])].map(normalize))]});
  }
- const manifest={id:'cz.videoteka.static',version:'1.3.2',name:'Videotéka',description:'Katalog ČSFD titulů a torrentových zdrojů. Bez přihlášení ke SKTorrentu. Novinky jsou řazené podle dostupnosti.',
+ const manifest={id:'cz.videoteka.static',version:'1.3.3',name:'Videotéka',description:'Katalog ČSFD titulů a torrentových zdrojů. Bez přihlášení ke SKTorrentu. Novinky jsou řazené podle dostupnosti.',
  types:['movie','series'],resources:['catalog',{name:'meta',types:['movie','series'],idPrefixes:shards.map((_,i)=>`vt${i}-`)},{name:'stream',types:['movie'],idPrefixes:shards.map((_,i)=>`vt${i}-`)}],
  catalogs:['movie','series'].map(type=>({type,id:'recent',name:'Videot\u00e9ka',extra:[{name:'genre',isRequired:false,options:[...new Set(catalogs[type].flatMap(t=>t.genres))].sort((a,b)=>a.localeCompare(b,'cs'))},{name:'skip',isRequired:false}]})),behaviorHints:{adult:false,p2p:true}};
  manifest.catalogs.push(...['movie','series'].map(type=>({type,id:'search',name:'Videotéka',extra:[{name:'search',isRequired:true},{name:'skip',isRequired:false}]})));
