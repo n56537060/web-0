@@ -7,12 +7,15 @@ import {pathToFileURL} from 'node:url';
 import {streamFor} from './source.mjs';
 const HEADERS='/*\n  Access-Control-Allow-Origin: *\n  Access-Control-Allow-Methods: GET, HEAD, OPTIONS\n  Cache-Control: public, max-age=300\n  X-Content-Type-Options: nosniff\n';
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function genreLinks(t,type,origin){
+ return (t.genres||[]).map(name=>({name,category:'Genres',url:`stremio:///discover/${encodeURIComponent(origin+'/manifest.json')}/${type}/recent?genre=${encodeURIComponent(name)}`}));
+}
 function metaFor(t,id,type,origin){
  return {id,type,name:t.title,poster:t.poster||undefined,posterShape:'poster',genres:t.genres||[],releaseInfo:t.year?String(t.year):undefined,
  description:t.description||undefined,runtime:type==='movie'?(t.runtime||undefined):undefined,background:t.background||undefined,
  released:t.released?`${t.released}T00:00:00.000Z`:undefined,
  cast:(t.cast||[]).map(p=>p.name),director:(t.directors||[]).map(p=>p.name),
- links:[...(t.genres||[]).map(name=>({name,category:'Genres',url:`stremio:///discover/${encodeURIComponent(origin+'/manifest.json')}/${type}/recent?genre=${encodeURIComponent(name)}`})),
+ links:[...genreLinks(t,type,origin),
  ...(t.cast||[]).map(p=>({name:p.name,category:'Cast',url:p.url})),
  ...(t.directors||[]).map(p=>({name:p.name,category:'Directors',url:p.url})),
  {name:'\u010cSFD',category:'Informace',url:t.url}]};
@@ -43,10 +46,10 @@ export function compile(snapshot,index,{origin,shards}){
    put(shard+1,`stream/movie/${id}.json`,{streams:[...groups.values()].flatMap(g=>g.streams)});videos++;
   }
   put(shard+1,`meta/${type}/${id}.json`,{meta});
-  catalogs[type].push({id,type,name:t.title,poster:t.poster||undefined,posterShape:'poster',genres:t.genres||[],releaseInfo:t.year?String(t.year):undefined});
+  catalogs[type].push({id,type,name:t.title,poster:t.poster||undefined,posterShape:'poster',genres:t.genres||[],links:genreLinks(t,type,origin),releaseInfo:t.year?String(t.year):undefined});
   search[type].push({meta:{id,type,name:t.title,poster:t.poster||undefined,releaseInfo:t.year?String(t.year):undefined},names:[...new Set([t.title,...(t.aliases||[])].map(normalize))]});
  }
- const manifest={id:'cz.videoteka.static',version:'1.3.1',name:'Videotéka',description:'Katalog ČSFD titulů a torrentových zdrojů. Bez přihlášení ke SKTorrentu. Novinky jsou řazené podle dostupnosti.',
+ const manifest={id:'cz.videoteka.static',version:'1.3.2',name:'Videotéka',description:'Katalog ČSFD titulů a torrentových zdrojů. Bez přihlášení ke SKTorrentu. Novinky jsou řazené podle dostupnosti.',
  types:['movie','series'],resources:['catalog',{name:'meta',types:['movie','series'],idPrefixes:shards.map((_,i)=>`vt${i}-`)},{name:'stream',types:['movie'],idPrefixes:shards.map((_,i)=>`vt${i}-`)}],
  catalogs:['movie','series'].map(type=>({type,id:'recent',name:'Videot\u00e9ka',extra:[{name:'genre',isRequired:false,options:[...new Set(catalogs[type].flatMap(t=>t.genres))].sort((a,b)=>a.localeCompare(b,'cs'))},{name:'skip',isRequired:false}]})),behaviorHints:{adult:false,p2p:true}};
  manifest.catalogs.push(...['movie','series'].map(type=>({type,id:'search',name:'Videotéka',extra:[{name:'search',isRequired:true},{name:'skip',isRequired:false}]})));

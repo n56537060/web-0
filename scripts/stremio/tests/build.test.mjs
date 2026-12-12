@@ -61,6 +61,9 @@ test('genre catalogues preserve ordering, pagination and internal detail links',
  assert.deepEqual(c.manifest.catalogs[1].extra[0].options,['Drama','Komedie']);
  const meta=JSON.parse(c.sites[2].get('meta/series/vt1-1.json')).meta;
  assert.equal(meta.links[0].url,`stremio:///discover/${encodeURIComponent(config.origin+'/manifest.json')}/series/recent?genre=Komedie`);
+ assert.deepEqual(first[0].links,[meta.links[0]]);
+ const overview=JSON.parse(root.get('catalog/series/recent.json')).metas.find(m=>m.id==='vt1-1');
+ assert.deepEqual(overview.links,first[0].links);
 });
 test('source labels describe provider and familiar resolution without stored-state suffix',()=>{
  for(const [resolution,label] of [['2160p','4K'],['1080p','Full HD'],['720p','HD'],['480p','SD'],['unknown','']]){
