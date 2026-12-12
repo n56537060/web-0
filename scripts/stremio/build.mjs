@@ -18,7 +18,7 @@ function metaFor(t,id,type,origin){
  links:[...genreLinks(t,type,origin),
  ...(t.cast||[]).map(p=>({name:p.name,category:'Cast',url:p.url})),
  ...(t.directors||[]).map(p=>({name:p.name,category:'Directors',url:p.url})),
- {name:Number.isFinite(t.rating)?`\u010cSFD ${t.rating} %`:'\u010cSFD \u2014 nehodnoceno',category:'Hodnocen\u00ed',url:t.url}]};
+ {name:Number.isFinite(t.rating)?`\u010cSFD ${t.rating} %`:'\u010cSFD',category:'Hodnocen\u00ed',url:t.url}]};
 }
 export function compile(snapshot,index,{origin,shards}){
  if(snapshot.schema!==1||index.schema!==1)throw Error('Unsupported schema');
