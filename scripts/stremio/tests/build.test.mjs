@@ -33,3 +33,15 @@ test('movie streams use direct file index and remain separate assets',()=>{
  const r=compile({schema:1,titles:[t]},index,config);
  assert.equal(JSON.parse(r.sites[1].get('stream/movie/vt0-12.json')).streams[0].fileIdx,3);
 });
+
+test('rich metadata is detail-only and runtime contains no rating',()=>{
+ const t={...title(12,'2026-01-01'),description:'Actual synopsis',runtime:'86 min',genres:['Comedy'],cast:[{name:'Actor',url:'https://www.csfd.cz/tvurce/1/'}],directors:[{name:'Director',url:'https://www.csfd.cz/tvurce/2/'}]};
+ const c=compile({schema:1,titles:[t]},index,config);
+ const meta=JSON.parse(c.sites[1].get('meta/series/vt0-12.json')).meta;
+ assert.equal(meta.runtime,'86 min');assert.equal(meta.description,t.description);
+ assert.deepEqual(meta.links.map(l=>l.category),['genre','actor','director','Informace']);
+ assert.equal(meta.imdbRating,undefined);
+ const preview=JSON.parse(c.sites[0].get('catalog/series/recent.json')).metas[0];
+ assert.equal(preview.description,undefined);assert.equal(preview.cast,undefined);
+ assert.ok(!c.sites[0].get('_worker.js').includes('Actual synopsis'));
+});

@@ -25,6 +25,25 @@ def metadata(raw):
  if m.get('removedFromSitemapAt'):return m,None,'removed'
  if not m.get('success') or not 200<=int(m.get('status') or 0)<300 or not body.strip():return m,None,'failed'
  return m,body.decode('utf-8-sig',errors='replace'),'exported'
+def csfd_details(s):
+ # Keep the first published synopsis with its attribution; never use SEO descriptions.
+ description=clean(block(s,'div','plot-full'))
+ origin=clean(block(s,'div','origin'))
+ runtime=re.search(r'\b\d+(?:\s*[x\u00d7\u2013-]\s*\d+)*\s*min\b',origin,re.I)
+ result={}
+ if description:result['description']=description
+ if runtime:result['runtime']=runtime[0]
+ for label,key in [('Re\u017eie','directors'),('Hraj\u00ed','cast')]:
+  section=re.search(r'<h4\b[^>]*>\s*'+label+r':?\s*</h4>(.*?)</div>',s,re.S|re.I)
+  people=[];seen=set()
+  if section:
+   for tag,name in re.findall(r'(<a\b[^>]*>)(.*?)</a>',section[1],re.S|re.I):
+    url=attr(tag,'href');name=clean(name)
+    if url.startswith('/tvurce/') and name and url not in seen:
+     people.append({'name':name,'url':'https://www.csfd.cz'+url});seen.add(url)
+  if people:result[key]=people
+ return result
+
 def csfd(m,s):
  url=m['url'];cid=film_id(url)
  if not cid:return None
@@ -61,6 +80,7 @@ def csfd(m,s):
  if not isinstance(poster,str) or 'empty-image' in poster:poster=None
  if poster and poster.startswith('//'):poster='https:'+poster
  result=dict(id=cid,url=url,title=re.sub(r'\s*\((?:S\d+)?E\d+\)$','',title),rating=rating,kind=typ,year=data.get('year'),parent_id=parents[-1] if parents else (ids[0] if len(ids)>1 else None),series_id=parents[0] if parents else (ids[0] if len(ids)>1 else None),season=season,episode=episode,aliases=aliases,genres=genres,poster=poster if not episode else None)
+ result.update(csfd_details(s))
  return {k:v for k,v in result.items() if v is not None and v!=[]}
 def skt_files(s):
  """Preserve zero-based torrent order BEFORE filtering non-video rows."""
@@ -130,6 +150,7 @@ def export(owner,repository,branches,output,source,local=None):
     summary['branches'].append(counts)
     for k in ['exported','failed','removed','excluded','invalid','repaired_text']:summary[k]+=counts[k]
     print(json.dumps(counts),flush=True)
+ if target.stat().st_size>=2*1024**3:raise ValueError('GitHub release asset exceeds 2 GiB')
  summary.update(bytes=target.stat().st_size,sha256=hashlib.file_digest(target.open('rb'),'sha256').hexdigest())
  (output/(repository+'.manifest.json')).write_text(json.dumps(summary,indent=2)+'\n',encoding='utf-8')
  print(json.dumps({k:v for k,v in summary.items() if k!='branches'}),flush=True)

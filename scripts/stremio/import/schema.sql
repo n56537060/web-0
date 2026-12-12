@@ -15,3 +15,8 @@ ALTER TABLE torrents ADD COLUMN IF NOT EXISTS leeches integer CHECK(leeches>=0);
 
 ALTER TABLE library ADD COLUMN IF NOT EXISTS latest_season integer;
 ALTER TABLE library ADD COLUMN IF NOT EXISTS latest_episode integer;
+
+ALTER TABLE titles ADD COLUMN IF NOT EXISTS description text;
+ALTER TABLE titles ADD COLUMN IF NOT EXISTS runtime text;
+ALTER TABLE titles ADD COLUMN IF NOT EXISTS cast_members jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE titles ADD COLUMN IF NOT EXISTS directors jsonb NOT NULL DEFAULT '[]';
