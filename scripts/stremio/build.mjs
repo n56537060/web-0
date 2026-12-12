@@ -7,12 +7,12 @@ import {pathToFileURL} from 'node:url';
 import {streamFor} from './source.mjs';
 const HEADERS='/*\n  Access-Control-Allow-Origin: *\n  Access-Control-Allow-Methods: GET, HEAD, OPTIONS\n  Cache-Control: public, max-age=300\n  X-Content-Type-Options: nosniff\n';
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function metaFor(t,id,type){
+function metaFor(t,id,type,origin){
  return {id,type,name:t.title,poster:t.poster||undefined,posterShape:'poster',genres:t.genres||[],releaseInfo:t.year?String(t.year):undefined,
  description:t.description||undefined,runtime:type==='movie'?(t.runtime||undefined):undefined,background:t.background||undefined,
  released:t.released?`${t.released}T00:00:00.000Z`:undefined,
  cast:(t.cast||[]).map(p=>p.name),director:(t.directors||[]).map(p=>p.name),
- links:[...(t.genres||[]).map(name=>({name,category:'Genres',url:t.url})),
+ links:[...(t.genres||[]).map(name=>({name,category:'Genres',url:`stremio:///discover/${encodeURIComponent(origin+'/manifest.json')}/${type}/recent?genre=${encodeURIComponent(name)}`})),
  ...(t.cast||[]).map(p=>({name:p.name,category:'Cast',url:p.url})),
  ...(t.directors||[]).map(p=>({name:p.name,category:'Directors',url:p.url})),
  {name:'\u010cSFD',category:'Informace',url:t.url}]};
@@ -35,7 +35,7 @@ export function compile(snapshot,index,{origin,shards}){
    if(!g.streams.some(x=>x.infoHash===stream.infoHash&&x.fileIdx===stream.fileIdx)){g.streams.push(stream);streams++;}
   }
   if(!groups.size)continue;
-  const type=[...groups.values()].some(g=>g.episode>0)?'series':'movie',meta=metaFor(t,id,type);
+  const type=[...groups.values()].some(g=>g.episode>0)?'series':'movie',meta=metaFor(t,id,type,origin);
   if(type==='series'){
    meta.videos=[...groups.values()].filter(g=>g.episode>0).sort((a,b)=>a.season-b.season||a.episode-b.episode).map(g=>({id:`${id}-${g.season}-${g.episode}`,title:g.title||`S${String(g.season).padStart(2,'0')}E${String(g.episode).padStart(2,'0')}`,season:g.season,episode:g.episode,overview:g.overview||undefined,runtime:g.runtime||undefined,thumbnail:g.thumbnail||t.thumbnail||t.background||undefined,released:g.released?`${g.released}T00:00:00.000Z`:undefined,streams:g.streams,available:true}));
    videos+=meta.videos.length;
@@ -46,9 +46,9 @@ export function compile(snapshot,index,{origin,shards}){
   catalogs[type].push({id,type,name:t.title,poster:t.poster||undefined,posterShape:'poster',genres:t.genres||[],releaseInfo:t.year?String(t.year):undefined});
   search[type].push({meta:{id,type,name:t.title,poster:t.poster||undefined,releaseInfo:t.year?String(t.year):undefined},names:[...new Set([t.title,...(t.aliases||[])].map(normalize))]});
  }
- const manifest={id:'cz.videoteka.static',version:'1.3.0',name:'Videotéka',description:'Katalog ČSFD titulů a torrentových zdrojů. Bez přihlášení ke SKTorrentu. Novinky jsou řazené podle dostupnosti.',
+ const manifest={id:'cz.videoteka.static',version:'1.3.1',name:'Videotéka',description:'Katalog ČSFD titulů a torrentových zdrojů. Bez přihlášení ke SKTorrentu. Novinky jsou řazené podle dostupnosti.',
  types:['movie','series'],resources:['catalog',{name:'meta',types:['movie','series'],idPrefixes:shards.map((_,i)=>`vt${i}-`)},{name:'stream',types:['movie'],idPrefixes:shards.map((_,i)=>`vt${i}-`)}],
- catalogs:['movie','series'].map(type=>({type,id:'recent',name:'Videot\u00e9ka',extra:[{name:'skip',isRequired:false}]})),behaviorHints:{adult:false,p2p:true}};
+ catalogs:['movie','series'].map(type=>({type,id:'recent',name:'Videot\u00e9ka',extra:[{name:'genre',isRequired:false,options:[...new Set(catalogs[type].flatMap(t=>t.genres))].sort((a,b)=>a.localeCompare(b,'cs'))},{name:'skip',isRequired:false}]})),behaviorHints:{adult:false,p2p:true}};
  manifest.catalogs.push(...['movie','series'].map(type=>({type,id:'search',name:'Videotéka',extra:[{name:'search',isRequired:true},{name:'skip',isRequired:false}]})));
  const searchData=Object.fromEntries(Object.entries(search).map(([type,rows])=>[type,packIndex(rows)]));
  sites[0].set('_worker.js',readFileSync(new URL('./search-worker.mjs',import.meta.url),'utf8').replaceAll('export function ', 'function ').replace('/* BUNDLED_SEARCH */ {}',()=>JSON.stringify(searchData)));
@@ -57,6 +57,17 @@ export function compile(snapshot,index,{origin,shards}){
  for(const type of ['movie','series']){
   const items=catalogs[type];put(0,`catalog/${type}/recent.json`,{metas:items.slice(0,100)});
   for(let skip=0;skip<=items.length+100;skip+=100)put(0,`catalog/${type}/recent/skip=${skip}.json`,{metas:items.slice(skip,skip+100)});
+  for(const genre of manifest.catalogs.find(c=>c.type===type&&c.id==='recent').extra[0].options){
+   if(/[\\/\x00-\x1f]/.test(genre))throw Error('Invalid genre path');
+   const filtered=items.filter(t=>t.genres.includes(genre));
+   put(0,`catalog/${type}/recent/genre=${genre}.json`,{metas:filtered.slice(0,100)});
+   for(let skip=0;skip<=filtered.length+100;skip+=100){
+    const page={metas:filtered.slice(skip,skip+100)};
+    put(0,`catalog/${type}/recent/genre=${genre}&skip=${skip}.json`,page);
+    put(0,`catalog/${type}/recent/skip=${skip}&genre=${genre}.json`,page);
+   }
+  }
+
  }
  sites[0].set('_redirects',shards.flatMap((host,i)=>[`/meta/:type/vt${i}-* ${host}/meta/:type/vt${i}-:splat 302`,`/stream/movie/vt${i}-* ${host}/stream/movie/vt${i}-:splat 302`]).join('\n')+'\n');
  const summary={schema:1,searchWorkerBytes:Buffer.byteLength(sites[0].get('_worker.js')),searchTrigrams:Object.fromEntries(Object.entries(searchData).map(([type,data])=>[type,Object.keys(data.grams).length])),catalogueVersion:snapshot.catalogueVersion,movies:catalogs.movie.length,series:catalogs.series.length,videos,streams,omittedUnverifiedSources:omitted};

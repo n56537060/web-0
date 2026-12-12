@@ -46,3 +46,26 @@ test('rich metadata is detail-only and runtime contains no rating',()=>{
  assert.equal(preview.description,undefined);assert.equal(preview.cast,undefined);
  assert.ok(!c.sites[0].get('_worker.js').includes('Actual synopsis'));
 });
+
+test('genre catalogues preserve ordering, pagination and internal detail links',()=>{
+ const genre='Komedie';
+ const titles=Array.from({length:105},(_,i)=>({...title(i+1,'2026-01-01'),genres:[genre]}));
+ titles.push({...title(999,'2026-01-02'),genres:['Drama']});
+ const c=compile({schema:1,titles},index,config),root=c.sites[0];
+ const first=JSON.parse(root.get('catalog/series/recent/genre=Komedie.json')).metas;
+ assert.equal(first.length,100);assert.equal(first[0].id,'vt1-1');
+ const next=root.get('catalog/series/recent/genre=Komedie&skip=100.json');
+ assert.equal(next,root.get('catalog/series/recent/skip=100&genre=Komedie.json'));
+ assert.equal(JSON.parse(next).metas.length,5);
+ assert.deepEqual(JSON.parse(root.get('catalog/series/recent/genre=Komedie&skip=200.json')).metas,[]);
+ assert.deepEqual(c.manifest.catalogs[1].extra[0].options,['Drama','Komedie']);
+ const meta=JSON.parse(c.sites[2].get('meta/series/vt1-1.json')).meta;
+ assert.equal(meta.links[0].url,`stremio:///discover/${encodeURIComponent(config.origin+'/manifest.json')}/series/recent?genre=Komedie`);
+});
+test('source labels describe provider and familiar resolution without stored-state suffix',()=>{
+ for(const [resolution,label] of [['2160p','4K'],['1080p','Full HD'],['720p','HD'],['480p','SD'],['unknown','']]){
+  const stream=streamFor({...source(1,0),source_title:resolution},index);
+  assert.equal(stream.name,['SKTorrent',label].filter(Boolean).join(' \u00b7 '));
+  assert.equal(stream.description.split('\n').at(-1),'Seedi: 4 \u00b7 Leechi: ?');
+ }
+});
