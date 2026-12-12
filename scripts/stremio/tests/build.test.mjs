@@ -39,7 +39,7 @@ test('rich metadata is detail-only and runtime contains no rating',()=>{
  const c=compile({schema:1,titles:[t]},index,config);
  const meta=JSON.parse(c.sites[1].get('meta/series/vt0-12.json')).meta;
  assert.equal(meta.runtime,'86 min');assert.equal(meta.description,t.description);
- assert.deepEqual(meta.links.map(l=>l.category),['genre','actor','director','Informace']);
+ assert.deepEqual(meta.links.map(l=>l.category),['Genres','Cast','Directors','Informace']);
  assert.equal(meta.imdbRating,undefined);
  const preview=JSON.parse(c.sites[0].get('catalog/series/recent.json')).metas[0];
  assert.equal(preview.description,undefined);assert.equal(preview.cast,undefined);

@@ -29,7 +29,7 @@ def csfd_details(s):
  # Keep the first published synopsis with its attribution; never use SEO descriptions.
  description=clean(block(s,'div','plot-full'))
  origin=clean(block(s,'div','origin'))
- runtime=re.search(r'\b\d+(?:\s*[x\u00d7\u2013-]\s*\d+)*\s*min\b',origin,re.I)
+ runtime=re.search(r'\b(?:\d+\s*h(?:\s*\d+\s*min)?|\d+(?:\s*[x\u00d7\u2013-]\s*\d+)*\s*min)\b(?:\s*\(Minut\u00e1\u017e:[^)]*\))?',origin,re.I)
  result={}
  if description:result['description']=description
  if runtime:result['runtime']=runtime[0]
@@ -37,7 +37,9 @@ def csfd_details(s):
   section=re.search(r'<h4\b[^>]*>\s*'+label+r':?\s*</h4>(.*?)</div>',s,re.S|re.I)
   people=[];seen=set()
   if section:
-   for tag,name in re.findall(r'(<a\b[^>]*>)(.*?)</a>',section[1],re.S|re.I):
+   # CSFD keeps additional credits in a hidden more-member span.
+   visible=re.split(r'''<span\b[^>]*class=["'][^"']*\bhidden\b[^"']*["'][^>]*>''',section[1],maxsplit=1,flags=re.I)[0]
+   for tag,name in re.findall(r'(<a\b[^>]*>)(.*?)</a>',visible,re.S|re.I):
     url=attr(tag,'href');name=clean(name)
     if url.startswith('/tvurce/') and name and url not in seen:
      people.append({'name':name,'url':'https://www.csfd.cz'+url});seen.add(url)

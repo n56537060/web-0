@@ -11,9 +11,9 @@ function metaFor(t,id,type){
  return {id,type,name:t.title,poster:t.poster||undefined,posterShape:'poster',genres:t.genres||[],releaseInfo:t.year?String(t.year):undefined,
  description:t.description||undefined,runtime:t.runtime||undefined,
  cast:(t.cast||[]).map(p=>p.name),director:(t.directors||[]).map(p=>p.name),
- links:[...(t.genres||[]).map(name=>({name,category:'genre',url:t.url})),
- ...(t.cast||[]).map(p=>({name:p.name,category:'actor',url:p.url})),
- ...(t.directors||[]).map(p=>({name:p.name,category:'director',url:p.url})),
+ links:[...(t.genres||[]).map(name=>({name,category:'Genres',url:t.url})),
+ ...(t.cast||[]).map(p=>({name:p.name,category:'Cast',url:p.url})),
+ ...(t.directors||[]).map(p=>({name:p.name,category:'Directors',url:p.url})),
  {name:'\u010cSFD',category:'Informace',url:t.url}]};
 }
 export function compile(snapshot,index,{origin,shards}){
@@ -45,7 +45,7 @@ export function compile(snapshot,index,{origin,shards}){
   catalogs[type].push({id,type,name:t.title,poster:t.poster||undefined,posterShape:'poster',genres:t.genres||[],releaseInfo:t.year?String(t.year):undefined});
   search[type].push({meta:{id,type,name:t.title,poster:t.poster||undefined,releaseInfo:t.year?String(t.year):undefined},names:[...new Set([t.title,...(t.aliases||[])].map(normalize))]});
  }
- const manifest={id:'cz.videoteka.static',version:'1.2.0',name:'Videotéka',description:'Katalog ČSFD titulů a torrentových zdrojů. Bez přihlášení ke SKTorrentu. Novinky jsou řazené podle dostupnosti.',
+ const manifest={id:'cz.videoteka.static',version:'1.2.1',name:'Videotéka',description:'Katalog ČSFD titulů a torrentových zdrojů. Bez přihlášení ke SKTorrentu. Novinky jsou řazené podle dostupnosti.',
  types:['movie','series'],resources:['catalog',{name:'meta',types:['movie','series'],idPrefixes:shards.map((_,i)=>`vt${i}-`)},{name:'stream',types:['movie'],idPrefixes:shards.map((_,i)=>`vt${i}-`)}],
  catalogs:['movie','series'].map(type=>({type,id:'recent',name:'Videot\u00e9ka',extra:[{name:'skip',isRequired:false}]})),behaviorHints:{adult:false,p2p:true}};
  manifest.catalogs.push(...['movie','series'].map(type=>({type,id:'search',name:'Videotéka',extra:[{name:'search',isRequired:true},{name:'skip',isRequired:false}]})));
