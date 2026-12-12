@@ -9,7 +9,8 @@ const HEADERS='/*\n  Access-Control-Allow-Origin: *\n  Access-Control-Allow-Meth
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function metaFor(t,id,type){
  return {id,type,name:t.title,poster:t.poster||undefined,posterShape:'poster',genres:t.genres||[],releaseInfo:t.year?String(t.year):undefined,
- description:t.description||undefined,runtime:t.runtime||undefined,
+ description:t.description||undefined,runtime:t.runtime||undefined,background:t.background||undefined,
+ released:t.released?`${t.released}T00:00:00.000Z`:undefined,
  cast:(t.cast||[]).map(p=>p.name),director:(t.directors||[]).map(p=>p.name),
  links:[...(t.genres||[]).map(name=>({name,category:'Genres',url:t.url})),
  ...(t.cast||[]).map(p=>({name:p.name,category:'Cast',url:p.url})),
@@ -30,13 +31,13 @@ export function compile(snapshot,index,{origin,shards}){
   for(const s of [...t.sources].sort((a,b)=>(b.seeds??-1)-(a.seeds??-1)||a.torrent_id.localeCompare(b.torrent_id))){
    const stream=streamFor(s,index);if(!stream){omitted++;continue;}
    const key=`${s.season}:${s.episode}`;let g=groups.get(key);
-   if(!g){g={season:Number(s.season),episode:Number(s.episode),title:s.episode_title,streams:[]};groups.set(key,g);}
+   if(!g){g={season:Number(s.season),episode:Number(s.episode),title:s.episode_title,overview:s.episode_description,runtime:s.episode_runtime,thumbnail:s.episode_thumbnail,released:s.episode_released,streams:[]};groups.set(key,g);}
    if(!g.streams.some(x=>x.infoHash===stream.infoHash&&x.fileIdx===stream.fileIdx)){g.streams.push(stream);streams++;}
   }
   if(!groups.size)continue;
   const type=[...groups.values()].some(g=>g.episode>0)?'series':'movie',meta=metaFor(t,id,type);
   if(type==='series'){
-   meta.videos=[...groups.values()].filter(g=>g.episode>0).sort((a,b)=>a.season-b.season||a.episode-b.episode).map(g=>({id:`${id}-${g.season}-${g.episode}`,title:g.title||`S${String(g.season).padStart(2,'0')}E${String(g.episode).padStart(2,'0')}`,season:g.season,episode:g.episode,streams:g.streams,available:true}));
+   meta.videos=[...groups.values()].filter(g=>g.episode>0).sort((a,b)=>a.season-b.season||a.episode-b.episode).map(g=>({id:`${id}-${g.season}-${g.episode}`,title:g.title||`S${String(g.season).padStart(2,'0')}E${String(g.episode).padStart(2,'0')}`,season:g.season,episode:g.episode,overview:g.overview||undefined,runtime:g.runtime||undefined,thumbnail:g.thumbnail||t.thumbnail||t.background||undefined,released:g.released?`${g.released}T00:00:00.000Z`:undefined,streams:g.streams,available:true}));
    videos+=meta.videos.length;
   }else{
    put(shard+1,`stream/movie/${id}.json`,{streams:[...groups.values()].flatMap(g=>g.streams)});videos++;
@@ -45,7 +46,7 @@ export function compile(snapshot,index,{origin,shards}){
   catalogs[type].push({id,type,name:t.title,poster:t.poster||undefined,posterShape:'poster',genres:t.genres||[],releaseInfo:t.year?String(t.year):undefined});
   search[type].push({meta:{id,type,name:t.title,poster:t.poster||undefined,releaseInfo:t.year?String(t.year):undefined},names:[...new Set([t.title,...(t.aliases||[])].map(normalize))]});
  }
- const manifest={id:'cz.videoteka.static',version:'1.2.1',name:'Videotéka',description:'Katalog ČSFD titulů a torrentových zdrojů. Bez přihlášení ke SKTorrentu. Novinky jsou řazené podle dostupnosti.',
+ const manifest={id:'cz.videoteka.static',version:'1.3.0',name:'Videotéka',description:'Katalog ČSFD titulů a torrentových zdrojů. Bez přihlášení ke SKTorrentu. Novinky jsou řazené podle dostupnosti.',
  types:['movie','series'],resources:['catalog',{name:'meta',types:['movie','series'],idPrefixes:shards.map((_,i)=>`vt${i}-`)},{name:'stream',types:['movie'],idPrefixes:shards.map((_,i)=>`vt${i}-`)}],
  catalogs:['movie','series'].map(type=>({type,id:'recent',name:'Videot\u00e9ka',extra:[{name:'skip',isRequired:false}]})),behaviorHints:{adult:false,p2p:true}};
  manifest.catalogs.push(...['movie','series'].map(type=>({type,id:'search',name:'Videotéka',extra:[{name:'search',isRequired:true},{name:'skip',isRequired:false}]})));

@@ -20,3 +20,7 @@ ALTER TABLE titles ADD COLUMN IF NOT EXISTS description text;
 ALTER TABLE titles ADD COLUMN IF NOT EXISTS runtime text;
 ALTER TABLE titles ADD COLUMN IF NOT EXISTS cast_members jsonb NOT NULL DEFAULT '[]';
 ALTER TABLE titles ADD COLUMN IF NOT EXISTS directors jsonb NOT NULL DEFAULT '[]';
+
+ALTER TABLE titles ADD COLUMN IF NOT EXISTS background text;
+ALTER TABLE titles ADD COLUMN IF NOT EXISTS thumbnail text;
+ALTER TABLE titles ADD COLUMN IF NOT EXISTS released date;

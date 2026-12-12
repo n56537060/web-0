@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).parent))
 from export_sql import read_pages,available_branches
+from csfd_media import media_details
 
 SCHEMA=1
 VIDEO=re.compile(r'\.(?:mkv|mp4|avi|m4v|mov|wmv|mpg|mpeg|ts|m2ts|vob|webm)$',re.I)
@@ -83,6 +84,7 @@ def csfd(m,s):
  if poster and poster.startswith('//'):poster='https:'+poster
  result=dict(id=cid,url=url,title=re.sub(r'\s*\((?:S\d+)?E\d+\)$','',title),rating=rating,kind=typ,year=data.get('year'),parent_id=parents[-1] if parents else (ids[0] if len(ids)>1 else None),series_id=parents[0] if parents else (ids[0] if len(ids)>1 else None),season=season,episode=episode,aliases=aliases,genres=genres,poster=poster if not episode else None)
  result.update(csfd_details(s))
+ result.update(media_details(s))
  return {k:v for k,v in result.items() if v is not None and v!=[]}
 def skt_files(s):
  """Preserve zero-based torrent order BEFORE filtering non-video rows."""

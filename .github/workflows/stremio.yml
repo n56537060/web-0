@@ -1,4 +1,4 @@
-name: Export static Stremio catalogue
+﻿name: Export static Stremio catalogue
 on:
   workflow_dispatch:
     inputs:
@@ -15,9 +15,12 @@ concurrency:
   group: stremio-catalogue
   cancel-in-progress: false
 jobs:
-  export:
+  prepare:
     if: github.event_name == 'workflow_dispatch' || (vars.STREMIO_ENABLED == 'true' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      revision: ${{ steps.revision.outputs.sha }}
     services:
       postgres:
         image: postgres:17
@@ -38,12 +41,16 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - id: revision
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install PostgreSQL client
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client
-      - name: Test file indices and static addon
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-client fonts-dejavu-core
+          python3 -m pip install -r scripts/stremio/poster-requirements.txt
+      - name: Test exports and static addon
         run: |
           python3 -m unittest discover -s scripts/tests
           node --test scripts/stremio/tests/*.test.mjs
@@ -51,13 +58,91 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/stremio/prepare.py --work "$RUNNER_TEMP/stremio"
-      - name: Build and validate all static sites
-        run: node scripts/stremio/run.mjs "$RUNNER_TEMP/stremio" "$RUNNER_TEMP/stremio-sites"
+      - name: Plan poster batches from linked titles
+        id: plan
+        run: python3 scripts/stremio/poster_batches.py plan --snapshot "$RUNNER_TEMP/stremio/snapshot.json" --output "$RUNNER_TEMP/stremio" --batch-size 500
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stremio-snapshot
+          path: ${{ runner.temp }}/stremio/snapshot.json
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stremio-poster-plan
+          path: |
+            ${{ runner.temp }}/stremio/poster-plan.json
+            ${{ runner.temp }}/stremio/batches/
+          retention-days: 7
+  posters:
+    needs: prepare
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: stremio-poster-plan
+          path: ${{ runner.temp }}/plan
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/poster-cache
+          key: posters-v1-${{ matrix.batch }}-${{ matrix.key }}
+          restore-keys: posters-v1-${{ matrix.batch }}-
+      - name: Install image renderer
+        run: |
+          sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
+          python3 -m pip install -r scripts/stremio/poster-requirements.txt
+      - name: Render up to 500 posters
+        run: >-
+          python3 scripts/stremio/poster_batches.py render
+          --manifest "$RUNNER_TEMP/plan/batches/${{ matrix.batch }}.json"
+          --cache "$RUNNER_TEMP/poster-cache"
+          --output "$RUNNER_TEMP/posters"
+          --font /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stremio-posters-${{ matrix.batch }}
+          path: ${{ runner.temp }}/posters
+          compression-level: 0
+          retention-days: 7
+  publish:
+    needs: [prepare, posters]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: stremio-snapshot
+          path: ${{ runner.temp }}/stremio
+      - uses: actions/download-artifact@v4
+        with:
+          name: stremio-poster-plan
+          path: ${{ runner.temp }}/stremio
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: stremio-posters-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/posters
+      - name: Assemble and validate all static sites
+        run: node scripts/stremio/run.mjs "$RUNNER_TEMP/stremio" "$RUNNER_TEMP/stremio-sites" "$RUNNER_TEMP/posters"
       - uses: actions/upload-artifact@v4
         with:
           name: stremio-static-sites
           path: ${{ runner.temp }}/stremio-sites
           include-hidden-files: true
+          compression-level: 0
           retention-days: 7
       - name: Publish data sites, then addon entry point
         if: inputs.deploy || (github.event_name == 'workflow_run' && vars.STREMIO_ENABLED == 'true')
