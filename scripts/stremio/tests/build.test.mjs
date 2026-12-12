@@ -29,16 +29,17 @@ test('old release aborts rather than silently publishing a partial catalogue',()
  assert.throws(()=>compile({schema:1,titles:[t]},index,config),/Missing file indices/);
 });
 test('movie streams use direct file index and remain separate assets',()=>{
- const t=title(12,'2026-01-01');t.sources=[{...source(0,3),season:0}];
+ const t=title(12,'2026-01-01');t.sources=[{...source(0,3),season:0}];t.runtime='86 min';
  const r=compile({schema:1,titles:[t]},index,config);
  assert.equal(JSON.parse(r.sites[1].get('stream/movie/vt0-12.json')).streams[0].fileIdx,3);
+ assert.equal(JSON.parse(r.sites[1].get('meta/movie/vt0-12.json')).meta.runtime,'86 min');
 });
 
 test('rich metadata is detail-only and runtime contains no rating',()=>{
  const t={...title(12,'2026-01-01'),description:'Actual synopsis',runtime:'86 min',genres:['Comedy'],cast:[{name:'Actor',url:'https://www.csfd.cz/tvurce/1/'}],directors:[{name:'Director',url:'https://www.csfd.cz/tvurce/2/'}]};
  const c=compile({schema:1,titles:[t]},index,config);
  const meta=JSON.parse(c.sites[1].get('meta/series/vt0-12.json')).meta;
- assert.equal(meta.runtime,'86 min');assert.equal(meta.description,t.description);
+ assert.equal(meta.runtime,undefined);assert.equal(meta.description,t.description);
  assert.deepEqual(meta.links.map(l=>l.category),['Genres','Cast','Directors','Informace']);
  assert.equal(meta.imdbRating,undefined);
  const preview=JSON.parse(c.sites[0].get('catalog/series/recent.json')).metas[0];

@@ -9,7 +9,7 @@ const HEADERS='/*\n  Access-Control-Allow-Origin: *\n  Access-Control-Allow-Meth
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function metaFor(t,id,type){
  return {id,type,name:t.title,poster:t.poster||undefined,posterShape:'poster',genres:t.genres||[],releaseInfo:t.year?String(t.year):undefined,
- description:t.description||undefined,runtime:t.runtime||undefined,background:t.background||undefined,
+ description:t.description||undefined,runtime:type==='movie'?(t.runtime||undefined):undefined,background:t.background||undefined,
  released:t.released?`${t.released}T00:00:00.000Z`:undefined,
  cast:(t.cast||[]).map(p=>p.name),director:(t.directors||[]).map(p=>p.name),
  links:[...(t.genres||[]).map(name=>({name,category:'Genres',url:t.url})),
