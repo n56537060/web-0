@@ -1,4 +1,4 @@
-﻿name: Export static Stremio catalogue
+name: Export static Stremio catalogue
 on:
   workflow_dispatch:
     inputs:
@@ -65,14 +65,14 @@ jobs:
         with:
           name: stremio-snapshot
           path: ${{ runner.temp }}/stremio/snapshot.json
-          retention-days: 7
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
           name: stremio-poster-plan
           path: |
             ${{ runner.temp }}/stremio/poster-plan.json
             ${{ runner.temp }}/stremio/batches/
-          retention-days: 7
+          retention-days: 1
   posters:
     needs: prepare
     runs-on: ubuntu-latest
@@ -110,8 +110,11 @@ jobs:
           name: stremio-posters-${{ matrix.batch }}
           path: ${{ runner.temp }}/posters
           compression-level: 0
-          retention-days: 7
+          retention-days: 1
   publish:
+    permissions:
+      contents: read
+      actions: write
     needs: [prepare, posters]
     runs-on: ubuntu-latest
     steps:
@@ -138,15 +141,25 @@ jobs:
       - name: Assemble and validate all static sites
         run: node scripts/stremio/run.mjs "$RUNNER_TEMP/stremio" "$RUNNER_TEMP/stremio-sites" "$RUNNER_TEMP/posters"
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && !inputs.deploy
         with:
           name: stremio-static-sites
           path: ${{ runner.temp }}/stremio-sites
           include-hidden-files: true
           compression-level: 0
-          retention-days: 7
+          retention-days: 1
       - name: Publish data sites, then addon entry point
         if: inputs.deploy || (github.event_name == 'workflow_run' && vars.STREMIO_ENABLED == 'true')
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: node scripts/stremio/deploy.mjs "$RUNNER_TEMP/stremio-sites"
+      - name: Remove temporary artifacts after successful publication
+        if: inputs.deploy || (github.event_name == 'workflow_run' && vars.STREMIO_ENABLED == 'true')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts[] | select(.name | startswith("stremio-")) | .id' > "$RUNNER_TEMP/stremio-artifact-ids"
+          while IFS= read -r artifact_id; do
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id"
+          done < "$RUNNER_TEMP/stremio-artifact-ids"

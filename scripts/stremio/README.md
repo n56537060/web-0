@@ -52,3 +52,5 @@ The prepare job links the catalogue once, exports a snapshot and divides only it
 Posters use the approved top-right solid CSFD-colour badge and 420x630 WebP output. They are distributed across the existing root and four data projects, counting images against each project's file budget. Metadata IDs keep their original four-shard scheme. No additional Pages project is created for posters. Cache eviction may cause a later batch to download its originals again.
 
 Stored CSFD overview galleries supply wide backgrounds and episode thumbnails. These remain direct CDN URLs. Episode metadata is joined through the existing unambiguous `episode_id`; the image falls back to the parent season or series. Episode synopsis and runtime never fall back to the series total. Release dates come only from the overview's premiere box (earliest valid date); missing dates are omitted, never replaced with torrent availability or a fabricated January 1.
+
+Intermediate artifacts expire after one day and are removed after successful publication; the rendered images remain on Pages and in the job cache. A manual non-deploy build retains the complete downloadable site artifact for one day.
