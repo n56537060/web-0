@@ -76,7 +76,13 @@ export function compile(snapshot,index,{origin,shards}){
  const summary={schema:1,searchWorkerBytes:Buffer.byteLength(sites[0].get('_worker.js')),searchTrigrams:Object.fromEntries(Object.entries(searchData).map(([type,data])=>[type,Object.keys(data.grams).length])),catalogueVersion:snapshot.catalogueVersion,movies:catalogs.movie.length,series:catalogs.series.length,videos,streams,omittedUnverifiedSources:omitted};
  if(omitted)throw Error(`Missing file indices for ${omitted} source rows; regenerate the SKTorrent release`);
  put(0,'build-info.json',summary);
- sites[0].set('index.html',`<!doctype html><html lang="cs"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Videotéka pro Stremio</title><style>body{margin:0;background:#111318;color:#eee;font:18px/1.6 system-ui}main{max-width:680px;margin:12vh auto;padding:24px}small{color:#c3a979;letter-spacing:.15em}h1{font-size:clamp(36px,7vw,60px);line-height:1.1}p{color:#bec2cb}a{color:inherit}.install{display:inline-block;background:#e8ddc4;color:#171717;border-radius:12px;padding:14px 22px;text-decoration:none;font-weight:650}code{overflow-wrap:anywhere;font-size:13px}.note{border-top:1px solid #34363c;margin-top:36px;padding-top:20px;font-size:15px}</style><main><small>KATALOG FILMŮ A SERIÁLŮ</small><h1>Videotéka<br>ve Stremiu.</h1><p>${summary.movies} filmů · ${summary.series} seriálů · ${summary.videos} filmů a epizod s ověřeným souborem. Od nejnovějších.</p><a class="install" href="stremio://${escape(origin.slice(8))}/manifest.json">Nainstalovat do Stremia</a><p>Nebo v doplňcích vlož adresu:<br><code>${escape(origin)}/manifest.json</code></p><div class="note"><p>Stávající videotéku tento doplněk nemění. Nevyžaduje účet SKTorrentu. Video přehrává a stahuje aplikace Stremio; její klient musí podporovat torrenty a použitý formát. Statický doplněk nepřevádí HDR ani zvuk.</p><p>Hledání ve Stremiu podporuje české i původní názvy bez ohledu na diakritiku. Počty seedů jsou z uloženého katalogu a nezaručují dostupnost.</p><a href="build-info.json">Informace o exportu</a></div></main></html>`);
+ const count = n => n.toLocaleString('cs-CZ');
+ const landing = readFileSync(new URL('./landing.html', import.meta.url), 'utf8')
+   .replace('{{movies}}', count(summary.movies))
+   .replace('{{series}}', count(summary.series))
+   .replace('{{host}}', escape(origin.slice(8)))
+   .replace('{{origin}}', escape(origin));
+ sites[0].set('index.html', landing);
  for(const site of sites){site.set('_headers',HEADERS);site.set('404.html','<!doctype html><meta charset="utf-8"><title>Nenalezeno</title>Nenalezeno');}
  return {sites,summary,manifest};
 }

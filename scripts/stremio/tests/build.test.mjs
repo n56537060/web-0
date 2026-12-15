@@ -72,3 +72,12 @@ test('source labels describe provider and familiar resolution without stored-sta
   assert.equal(stream.description.split('\n').at(-1),'Seedi: 4 \u00b7 Leechi: ?');
  }
 });
+test('landing page links to the current addon and official apps',()=>{
+ const {sites}=compile({schema:1,titles:[title(10,'2026-01-01')]},index,config);
+ const page=sites[0].get('index.html');
+ assert.ok(page.includes('href="stremio://videoteka-stremio.pages.dev/manifest.json"'));
+ assert.ok(page.includes('value="'+config.origin+'/manifest.json"'));
+ assert.ok(page.includes('https://play.google.com/store/apps/details?id=com.stremio.one'));
+ assert.ok(page.includes('https://www.stremio.com/downloads#ios'));
+ assert.doesNotMatch(page,/\{\{|undefined/);
+});
