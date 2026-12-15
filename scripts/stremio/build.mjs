@@ -1,4 +1,5 @@
 import {readFileSync,readdirSync} from 'node:fs';
+import {statusUrl} from './publication-lock.mjs';
 import {packIndex} from './search-index.mjs';
 import {normalize} from './search-worker.mjs';
 import fs from 'node:fs/promises';
@@ -74,6 +75,7 @@ export function compile(snapshot,index,{origin,shards}){
 
  }
  sites[0].set('_redirects',shards.flatMap((host,i)=>[`/meta/:type/vt${i}-* ${host}/meta/:type/vt${i}-:splat 302`,`/stream/movie/vt${i}-* ${host}/stream/movie/vt${i}-:splat 302`]).join('\n')+'\n');
+ sites[0].set('_redirects', sites[0].get('_redirects') + '/prava ' + new URL('/prava', statusUrl).href + ' 302\n');
  const summary={schema:1,searchWorkerBytes:Buffer.byteLength(sites[0].get('_worker.js')),searchTrigrams:Object.fromEntries(Object.entries(searchData).map(([type,data])=>[type,Object.keys(data.grams).length])),catalogueVersion:snapshot.catalogueVersion,movies:catalogs.movie.length,series:catalogs.series.length,videos,streams,omittedUnverifiedSources:omitted};
  if(omitted)throw Error(`Missing file indices for ${omitted} source rows; regenerate the SKTorrent release`);
  put(0,'build-info.json',summary);

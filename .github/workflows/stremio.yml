@@ -15,8 +15,23 @@ concurrency:
   group: stremio-catalogue
   cancel-in-progress: false
 jobs:
-  prepare:
+  check:
     if: github.event_name == 'workflow_dispatch' || (vars.STREMIO_ENABLED == 'true' && github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.lock.outputs.enabled }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - id: lock
+        run: node scripts/stremio/publication-lock.mjs
+  prepare:
+    needs: check
+    if: needs.check.outputs.enabled == 'true'
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
