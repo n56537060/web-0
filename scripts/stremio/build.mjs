@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs';
+import {readFileSync,readdirSync} from 'node:fs';
 import {packIndex} from './search-index.mjs';
 import {normalize} from './search-worker.mjs';
 import fs from 'node:fs/promises';
@@ -49,7 +49,8 @@ export function compile(snapshot,index,{origin,shards}){
   catalogs[type].push({id,type,name:t.title,poster:t.poster||undefined,posterShape:'poster',genres:t.genres||[],links:genreLinks(t,type,origin),releaseInfo:t.year?String(t.year):undefined});
   search[type].push({meta:{id,type,name:t.title,poster:t.poster||undefined,releaseInfo:t.year?String(t.year):undefined},names:[...new Set([t.title,...(t.aliases||[])].map(normalize))]});
  }
- const manifest={id:'cz.videoteka.static',version:'1.3.3',name:'Videotéka',description:'Katalog ČSFD titulů a torrentových zdrojů. Bez přihlášení ke SKTorrentu. Novinky jsou řazené podle dostupnosti.',
+ const manifest={id:'cz.videoteka.static',version:'1.3.4',name:'Videotéka',logo:origin+'/landing-assets/logo.png',
+ description:'🎬 Filmy a seriály hezky česky. Novinky, české názvy a hodnocení ČSFD. Zdarma a bez registrace.',
  types:['movie','series'],resources:['catalog',{name:'meta',types:['movie','series'],idPrefixes:shards.map((_,i)=>`vt${i}-`)},{name:'stream',types:['movie'],idPrefixes:shards.map((_,i)=>`vt${i}-`)}],
  catalogs:['movie','series'].map(type=>({type,id:'recent',name:'Videot\u00e9ka',extra:[{name:'genre',isRequired:false,options:[...new Set(catalogs[type].flatMap(t=>t.genres))].sort((a,b)=>a.localeCompare(b,'cs'))},{name:'skip',isRequired:false}]})),behaviorHints:{adult:false,p2p:true}};
  manifest.catalogs.push(...['movie','series'].map(type=>({type,id:'search',name:'Videotéka',extra:[{name:'search',isRequired:true},{name:'skip',isRequired:false}]})));
@@ -76,10 +77,11 @@ export function compile(snapshot,index,{origin,shards}){
  const summary={schema:1,searchWorkerBytes:Buffer.byteLength(sites[0].get('_worker.js')),searchTrigrams:Object.fromEntries(Object.entries(searchData).map(([type,data])=>[type,Object.keys(data.grams).length])),catalogueVersion:snapshot.catalogueVersion,movies:catalogs.movie.length,series:catalogs.series.length,videos,streams,omittedUnverifiedSources:omitted};
  if(omitted)throw Error(`Missing file indices for ${omitted} source rows; regenerate the SKTorrent release`);
  put(0,'build-info.json',summary);
- const count = n => n.toLocaleString('cs-CZ');
+ const assets = new URL('./landing-assets/', import.meta.url);
+ for (const file of readdirSync(assets)) {
+  sites[0].set('landing-assets/' + file, readFileSync(new URL(file, assets)));
+ }
  const landing = readFileSync(new URL('./landing.html', import.meta.url), 'utf8')
-   .replace('{{movies}}', count(summary.movies))
-   .replace('{{series}}', count(summary.series))
    .replace('{{host}}', escape(origin.slice(8)))
    .replace('{{origin}}', escape(origin));
  sites[0].set('index.html', landing);

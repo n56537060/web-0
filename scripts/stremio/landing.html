@@ -1,111 +1,450 @@
 <!doctype html>
 <html lang="cs">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Videotéka pro Stremio</title>
-<meta name="description" content="Český katalog filmů a seriálů pro Stremio. Stáhněte si aplikaci a přidejte si Videotéku zdarma.">
-<style>
-*{box-sizing:border-box}
-body{margin:0;color:#f6f3eb;background:radial-gradient(ellipse at 70% 0%,#24212a,transparent 58%),#101115;font:16px/1.5 system-ui,sans-serif;min-height:100vh}
-main{width:min(920px,92%);margin:auto;padding:clamp(28px,6vh,76px) 0}
-a,button{color:inherit;font:inherit;cursor:pointer}
-a{text-underline-offset:4px}
-p{color:#bfc0ca;margin:8px 0 18px}
-header{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:12px 0 32px}
-small,.step{color:#f3cb88;font-size:12px;font-weight:700;letter-spacing:2px;text-transform:uppercase}
-h1{font-size:clamp(46px,7vw,80px);letter-spacing:-.06em;line-height:1.04;margin:12px 0 20px}
-h1 span{color:#ecca90}
-header p{max-width:480px;margin:0;font-size:17px}
-.art{width:37%;transform:rotate(6deg);border-radius:16px;box-shadow:0 20px 50px #0006}
-section{padding:clamp(20px,3vw,32px);border:1px solid #ffffff1a;border-radius:22px;background:#1a1b21;margin-bottom:16px}
-h2{display:flex;align-items:center;gap:12px;margin:0 0 18px;font-size:clamp(21px,3vw,26px);letter-spacing:-.035em}
-.step{display:grid;place-items:center;letter-spacing:0;border:1px solid #ecca9066;border-radius:50%;width:30px;height:30px;font-size:15px}
-nav{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
-nav a,.install,button{border-radius:12px;background:#282931;border:1px solid #ffffff12;padding:13px 15px;text-decoration:none;font-weight:650}
-nav a{position:relative}
-nav a:after{content:"↗";position:absolute;right:11px;top:10px;color:#c7c6ce}
-nav span{display:block;color:#bfc0ca;font-size:13px;font-weight:400;margin-top:3px}
-nav a:hover,button:hover{background:#363641}
-a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid #f3cb88;outline-offset:3px}
-.install{display:inline-flex;align-items:center;justify-content:center;gap:12px;color:#151414;background:#f3d39e;padding:14px 22px}
-.install:hover{background:#ffe5bd}
-.install svg{width:20px}
-label{display:block;margin:20px 0 9px;color:#ccced6;font-size:15px}
-.copy{display:flex;gap:8px}
-input{flex:1;min-width:0;background:#111217;border:1px solid #ffffff26;border-radius:12px;padding:12px;color:#efeff3;font:14px monospace}
-button{font-size:14px}
-footer,section p{font-size:14px;color:#bfc0ca}
-section p{margin:14px 0 0}footer{padding:0 8px}footer p{margin:10px 0}
-@media(max-width:800px){nav{grid-template-columns:1fr 1fr}.art{width:31%}}
-@media(max-width:600px){.art{display:none}.copy{flex-direction:column}.install{width:100%;padding-inline:6px}header{padding:0 5px 24px}nav a{font-size:14px;padding:12px 9px}nav a:after{display:none}nav span{font-size:12px}input{width:100%;font-size:16px}main{padding-top:24px}}
-</style>
-</head>
-<body>
-<main>
-<header>
-<div>
-<small>Český katalog · zdarma</small>
-<h1>Videotéka<br><span>ve Stremiu</span></h1>
-<p>{{movies}} filmů a {{series}} seriálů. Hledejte podle českého nebo původního názvu, klidně bez diakritiky.</p>
-</div>
-<svg class="art" aria-hidden="true" viewBox="0 0 340 194" xmlns="http://www.w3.org/2000/svg">
-<defs>
-<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#635377"/><stop offset="1" stop-color="#f8ad77"/></linearGradient>
-<pattern id="holes" width="20" height="16" patternUnits="userSpaceOnUse"><rect x="4" y="4" width="12" height="8" rx="2" fill="#c6a579"/></pattern>
-</defs>
-<rect width="340" height="194" fill="#0b0c11"/>
-<path fill="url(#holes)" d="M0 0h340v16H0zM0 176h340v16H0z"/>
-<path fill="url(#sky)" d="M0 21h340v151H0z"/>
-<circle cx="219" cy="85" r="44" fill="#ffdf9e"/>
-<path fill="#915460" d="M0 109L98 59l70 56 96-36 76 41v52H0z"/>
-<path fill="#423653" d="M0 81l138 62 77-28 62 8 63-48v97H0z"/>
-<path fill="#1d1b2b" d="M0 110l144 45 90-18 106-39v74H0z"/>
-<path stroke="#0b0c11" stroke-width="9" d="M39 20v156M301 20v156"/>
-<path d="M148 70v54l46-27z" fill="#fff9eb"/>
-</svg>
-</header>
-<section>
-<h2><span class="step">1</span>Stáhněte si Stremio</h2>
-<nav aria-label="Stáhnout Stremio podle zařízení">
-<a href="https://play.google.com/store/apps/details?id=com.stremio.one">Android<span>Google Play</span></a>
-<a href="https://www.stremio.com/downloads#ios">iPhone a iPad<span>AltStore PAL v EU</span></a>
-<a href="https://www.stremio.com/downloads">Počítač<span>Windows, macOS, Linux</span></a>
-<a href="https://www.stremio.com/downloads#android-tv">Televize<span>Android TV, LG, Samsung</span></a>
-</nav>
-<p>Pokud už Stremio máte, pokračujte rovnou druhým krokem. Pro přehrávání potřebujete verzi s podporou torrentů a příslušného formátu videa.</p>
-</section>
-<section>
-<h2><span class="step">2</span>Přidejte Videotéku</h2>
-<a class="install" href="stremio://{{host}}/manifest.json"><svg aria-hidden="true" viewBox="0 0 20 20"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M10 3v14M3 10h14"/></svg>Nainstalovat do Stremia</a>
-<label for="manifest">Neotevřela se aplikace? Vložte tuto adresu ve Stremiu do sekce Doplňky.</label>
-<div class="copy">
-<input id="manifest" aria-label="Adresa doplňku Videotéka" readonly value="{{origin}}/manifest.json">
-<button type="button" aria-live="polite">Kopírovat odkaz</button>
-</div>
-</section>
-<footer>
-<p>Videotéka nevyžaduje účet SKTorrentu. Video stahuje a přehrává Stremio. Doplněk nepřevádí HDR ani zvuk. Počty seedů vycházejí z poslední aktualizace a nezaručují dostupnost.</p>
-<a href="build-info.json">Informace o exportu</a>
-</footer>
-</main>
-<script>
-const field = document.querySelector('#manifest');
-const button = document.querySelector('button');
-let reset;
-field.addEventListener('click', () => field.select());
-button.addEventListener('click', async () => {
-  clearTimeout(reset);
-  try {
-    await navigator.clipboard.writeText(field.value);
-    button.textContent = 'Zkopírováno ✓';
-  } catch {
-    field.focus();
-    field.select();
-    button.textContent = 'Zkopírujte označenou adresu';
-  }
-  reset = setTimeout(() => button.textContent = 'Kopírovat odkaz', 4000);
-});
-</script>
-</body>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><link
+    rel="icon"
+    type="image/png"
+    href="landing-assets/logo.png"
+  />
+  <title>Videotéka • Stremio</title>
+  <style>
+    @font-face {
+      font-family: M;
+      src: url(landing-assets/manrope-medium.ttf);
+      font-weight: 500;
+    }
+    @font-face {
+      font-family: M;
+      src: url(landing-assets/manrope-extrabold.ttf);
+      font-weight: 800;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: radial-gradient(ellipse at 68% 10%, #352359, transparent 46%), #0e0d16;
+      color: #fcfaff;
+      font:
+        500 16px M,
+        Arial;
+      margin: 0;
+      min-height: 100vh;
+    }
+    main {
+      width: min(1060px, 91%);
+      margin: auto;
+    }
+    header,
+    .row,
+    nav,
+    a,
+    button,
+    .qr {
+      display: flex;
+      align-items: center;
+    }
+    header {
+      justify-content: space-between;
+      padding: 29px 0;
+    }
+    .brand {
+      font-size: 23px;
+      letter-spacing: -1px;
+      font-weight: 800;
+      display: flex;
+      gap: 9px;
+      align-items: center;
+    }
+    .brand img {
+      width: 36px;
+    }
+    a,
+    button {
+      color: inherit;
+      text-decoration: none;
+      cursor: pointer;
+      font: inherit;
+      gap: 8px;
+    }
+    button {
+      border: none;
+      background: none;
+      padding: 0;
+    }
+    .free {
+      background: #83f3c310;
+      border: 1px solid #83f3c335;
+      color: #91efcb;
+      border-radius: 20px;
+      padding: 6px 13px;
+      font-size: 13px;
+      font-weight: 800;
+    }
+    .hero {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      align-items: center;
+      padding: 44px 0 64px;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(45px, 5.25vw, 68px);
+      line-height: 1.04;
+      letter-spacing: -0.064em;
+    }
+    em {
+      font-style: normal;
+      color: #c3aaff;
+    }
+    p {
+      color: #c6c1d4;
+      line-height: 1.55;
+    }
+    .hero p {
+      margin: 21px 0 0;
+      font-size: 18px;
+      max-width: 400px;
+    }
+    .fan {
+      position: relative;
+      height: 315px;
+      isolation: isolate;
+    }
+    .fan img {
+      position: absolute;
+      height: 87%;
+      width: auto;
+      aspect-ratio: 2/3;
+      object-fit: cover;
+      left: 50%;
+      top: 47%;
+      border-radius: 13px;
+      box-shadow: 0 12px 30px #04020c88;
+      transform: translate(-50%, -50%) translateX(calc(var(--i) * 46%)) rotate(calc(var(--i) * 10deg));
+      transform-origin: 50% 110%;
+      border: 1px solid #ffffff36;
+    }
+    .fan img:first-child,
+    .fan img:nth-child(2) {
+      height: 68%;
+      top: 55%;
+    }
+    .fan img:nth-child(3),
+    .fan img:nth-child(4) {
+      height: 79%;
+      top: 51%;
+    }
+    .steps {
+      display: grid;
+      grid-template-columns: 1.1fr 1fr;
+      gap: 18px;
+    }
+    section {
+      padding: 30px;
+      background: linear-gradient(135deg, #211f30, #191824);
+      border: 1px solid #ffffff16;
+      border-radius: 26px;
+    }
+    .row {
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    h2 {
+      font-size: 24px;
+      letter-spacing: -0.04em;
+    }
+    b {
+      background: #b89aff20;
+      color: #cbb6ff;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      font-weight: 800;
+    }
+    .qr {
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .code {
+      width: 114px;
+      border-radius: 10px;
+    }
+    .badge {
+      width: 184px;
+      margin: -11px 0;
+    }
+    .qr small {
+      display: block;
+      color: #b8b2c9;
+      font-size: 13px;
+      margin: 12px 0 0;
+    }
+    nav {
+      gap: 8px;
+      margin-top: 18px;
+    }
+    nav a {
+      font-size: 14px;
+      justify-content: center;
+      flex: 1;
+      background: #ffffff09;
+      border: 1px solid #ffffff14;
+      border-radius: 13px;
+      padding: 14px 0;
+    }
+    nav svg,
+    button svg {
+      width: 19px;
+      height: 19px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .cta {
+      border-radius: 14px;
+      background: #c4aaff;
+      color: #170e29;
+      font-weight: 800;
+      justify-content: center;
+      padding: 16px;
+      margin: 21px 0 17px;
+      font-size: 17px;
+    }
+    .cta svg {
+      width: 24px;
+    }
+    button {
+      justify-content: center;
+      width: 100%;
+      font-size: 14px;
+      color: #ded6f1;
+    }
+    a:focus-visible,
+    button:focus-visible {
+      outline: 3px solid #c3aaff;
+      outline-offset: 3px;
+    }
+    a:hover,
+    button:hover {
+      filter: brightness(1.15);
+    }
+    nav a:hover {
+      background: #ffffff18;
+    }
+    input {
+      width: 100%;
+      font-size: 16px;
+      margin-top: 15px;
+    }
+    footer {
+      color: #938ca9;
+      text-align: center;
+      padding: 28px 0;
+      font-size: 13px;
+    }
+    @media (max-width: 1050px) {
+      .fan {
+        height: 27vw;
+      }
+      .steps {
+        grid-template-columns: 1fr 1fr;
+      }
+      section {
+        padding: 22px;
+      }
+      .code {
+        width: 96px;
+      }
+    }
+    @media (max-width: 800px) {
+      main {
+        max-width: 510px;
+      }
+      .hero,
+      .steps {
+        grid-template-columns: 1fr;
+      }
+      .fan {
+        grid-row: 1;
+        height: min(54vw, 266px);
+        margin-bottom: 23px;
+      }
+      .hero {
+        text-align: center;
+        padding: 10px 0 28px;
+      }
+      .hero p {
+        font-size: 16px;
+        margin: 14px auto 0;
+        max-width: 345px;
+      }
+      header {
+        padding: 20px 2px;
+      }
+      .brand {
+        font-size: 20px;
+      }
+      .brand img {
+        width: 30px;
+      }
+      h1 {
+        font-size: clamp(36px, 10.4vw, 48px);
+      }
+      h2 {
+        font-size: 21px;
+      }
+      .steps {
+        gap: 14px;
+      }
+      .row {
+        margin-bottom: 18px;
+      }
+      section {
+        border-radius: 21px;
+        padding: 21px;
+      }
+      .fan img {
+        border-radius: 9px;
+      }
+      body {
+        background: radial-gradient(ellipse 75% 30% at 50% 15%, #412a68, transparent), #0e0d16;
+      }
+    }
+    @media (max-width: 600px) {
+      .code,
+      .qr small {
+        display: none;
+      }
+      .qr {
+        justify-content: center;
+      }
+      .badge {
+        width: 190px;
+      }
+      nav a {
+        flex-direction: column;
+        font-size: 13px;
+        gap: 6px;
+        padding: 11px 0;
+      }
+      section p {
+        font-size: 15px;
+      }
+      .cta {
+        margin: 16px 0;
+      }
+      b {
+        width: 30px;
+        height: 30px;
+      }
+      .fan {
+        height: 49vw;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <div class="brand"><img src="landing-assets/logo.png" alt="" />Videotéka</div>
+      <span class="free">Zdarma</span>
+    </header>
+    <div class="hero">
+      <div>
+        <h1>Filmy a seriály<br /><em>hezky česky.</em></h1>
+        <p>S Videotékou ve Stremiu najdete oblíbené filmy a seriály podle českého názvu.</p>
+      </div>
+      <div class="fan" aria-hidden="true">
+        <img src="landing-assets/budapest.webp" style="--i: -2" alt="" /><img
+          src="landing-assets/interstellar.webp"
+          style="--i: 2"
+          alt=""
+        /><img src="landing-assets/inside-out.webp" style="--i: -1" alt="" /><img
+          src="landing-assets/avatar.webp"
+          style="--i: 1"
+          alt=""
+        /><img src="landing-assets/dune.webp" style="--i: 0" alt="" />
+      </div>
+    </div>
+    <div class="steps">
+      <section>
+        <div class="row">
+          <b>1</b>
+          <h2>Stáhněte si Stremio</h2>
+        </div>
+        <div class="qr">
+          <div>
+            <a href="https://play.google.com/store/apps/details?id=com.stremio.one"
+              ><img
+                class="badge"
+                src="landing-assets/google-play-cs.png"
+                alt="Stáhnout Stremio z Google Play" /></a
+            ><small>Nebo načtěte QR kód telefonem.</small>
+          </div>
+          <img class="code" src="landing-assets/google-play-qr.svg" alt="QR kód pro Google Play" />
+        </div>
+        <nav>
+          <a href="https://www.stremio.com/downloads#ios"
+            ><svg viewBox="0 0 24 24" style="fill: currentColor; stroke: none">
+              <path
+                d="M17.1 1c.2 2.8-2.1 5.3-4.9 5.3C12 3.6 14.5 1.2 17.1 1ZM20.9 8.5c-4.4 2.7-3.1 8 .7 9.2-1 2.5-2.8 5.3-4.9 5.3-1.6 0-2.3-1-4.3-1-1.8 0-2.8 1-4.2 1C5 23 1.7 16 2.5 11.6 3.3 7 7 5.7 9.6 6.6c2.4.9 2.4 1 4.7.1 2.1-.9 5-.4 6.6 1.8Z"
+              /></svg
+            >iPhone, iPad</a
+          >
+          <a href="https://www.stremio.com/downloads"
+            ><svg viewBox="0 0 24 24">
+              <rect x="4" y="4" width="16" height="13" rx="2" />
+              <path d="M2 20h20" /></svg
+            >Počítač</a
+          >
+          <a href="https://www.stremio.com/downloads#android-tv"
+            ><svg viewBox="0 0 24 24">
+              <rect x="2" y="4" width="20" height="14" rx="2" />
+              <path d="M8 21h8" /></svg
+            >Televize</a
+          >
+        </nav>
+      </section>
+      <section>
+        <div class="row">
+          <b>2</b>
+          <h2>Přidejte Videotéku</h2>
+        </div>
+        <p>Máte už Stremio? Otevřete v něm Videotéku a potvrďte instalaci.</p>
+        <a class="cta" href="stremio://{{host}}/manifest.json"
+          ><svg viewBox="0 0 24 24">
+            <path d="M12 0 24 12 12 24 0 12Z" fill="#6042ac" />
+            <path d="M9 7l8 5-8 5Z" fill="white" /></svg
+          >Přidat do Stremia</a
+        >
+        <button aria-live="polite">
+          <svg viewBox="0 0 24 24">
+            <rect x="8" y="8" width="13" height="13" rx="3" />
+            <path d="M15 5V4a2 2 0 0 0-2-2H5a3 3 0 0 0-3 3v8a2 2 0 0 0 2 2h1" /></svg
+          ><span>Kopírovat odkaz</span></button
+        ><input hidden readonly aria-label="Odkaz pro Stremio" value="{{origin}}/manifest.json" />
+      </section>
+    </div>
+    <footer>Videotéka je nezávislý doplněk pro Stremio.</footer>
+  </main>
+  <script>
+    const field = document.querySelector("input"),
+      label = document.querySelector("button span");
+    document.querySelector("button").onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(field.value);
+        label.textContent = "Odkaz zkopírován ✓";
+        setTimeout(() => (label.textContent = "Kopírovat odkaz"), 2500);
+      } catch {
+        field.hidden = false;
+        field.select();
+        label.textContent = "Zkopírujte označený odkaz";
+      }
+    };
+  </script>
 </html>
