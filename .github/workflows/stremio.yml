@@ -65,9 +65,11 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y postgresql-client fonts-dejavu-core
           python3 -m pip install -r scripts/stremio/poster-requirements.txt
+          python3 -m pip install rapidfuzz==3.14.7
       - name: Test exports and static addon
         run: |
           python3 -m unittest discover -s scripts/tests
+          python3 -m unittest discover -s scripts/stremio/tests
           node --test scripts/stremio/tests/*.test.mjs
       - name: Rebuild linked catalogue from verified releases
         env:
