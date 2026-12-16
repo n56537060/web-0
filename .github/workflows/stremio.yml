@@ -167,6 +167,33 @@ jobs:
           include-hidden-files: true
           compression-level: 0
           retention-days: 1
+      - name: Configure production stream bindings
+        if: github.event_name == 'workflow_dispatch' && inputs.deploy && vars.STREMIO_PREHRAJ == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREHRAJ_EMAIL: ${{ secrets.PREHRAJ_EMAIL }}
+          PREHRAJ_PASSWORD: ${{ secrets.PREHRAJ_PASSWORD }}
+        run: |
+          node --input-type=module <<'JS'
+          import {guard} from './scripts/stremio/publication-lock.mjs';
+          await guard();
+          const env_vars={};
+          for(const name of ['PREHRAJ_EMAIL','PREHRAJ_PASSWORD']){
+            if(!process.env[name])throw Error('Missing production secret '+name);
+            env_vars[name]={type:'secret_text',value:process.env[name]};
+          }
+          const url='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/pages/projects/videoteka-stremio';
+          const response=await fetch(url,{method:'PATCH',headers:{
+            Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'Content-Type':'application/json'
+          },body:JSON.stringify({deployment_configs:{production:{env_vars}}})});
+          const data=await response.json();
+          if(!response.ok || !data.success)throw Error('Pages binding update failed: '+response.status);
+          for(const name of Object.keys(env_vars)){
+            if(data.result.deployment_configs.production.env_vars[name]?.type!=='secret_text')
+              throw Error('Missing encrypted binding '+name);
+          }
+          JS
       - name: Publish data sites, then addon entry point
         if: inputs.deploy || (github.event_name == 'workflow_run' && vars.STREMIO_ENABLED == 'true')
         env:
