@@ -156,6 +156,8 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/posters
       - name: Assemble and validate all static sites
+        env:
+          ENABLE_PREHRAJ: ${{ vars.STREMIO_PREHRAJ == 'true' && '1' || '0' }}
         run: node scripts/stremio/run.mjs "$RUNNER_TEMP/stremio" "$RUNNER_TEMP/stremio-sites" "$RUNNER_TEMP/posters"
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' && !inputs.deploy

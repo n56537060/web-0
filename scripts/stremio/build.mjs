@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import {readFileSync,readdirSync} from 'node:fs';
 import {statusUrl} from './publication-lock.mjs';
 import {packIndex} from './search-index.mjs';
@@ -26,7 +27,7 @@ function compareSources(a,b){
  if(a.online || b.online) return a.online ? -1 : 1;
  return (b.seeds??-1)-(a.seeds??-1)||a.torrent_id.localeCompare(b.torrent_id);
 }
-export function compile(snapshot,index,{origin,shards}){
+export function compile(snapshot,index,{origin,shards,prehraj=false}){
  if(snapshot.schema!==1||index.schema!==1)throw Error('Unsupported schema');
  if(!Array.isArray(shards)||shards.length<1||shards.length>40)throw Error('Expected 1..40 data sites');
  for(const endpoint of [origin,...shards])if(!/^https:\/\/[a-z0-9-]+\.pages\.dev$/.test(endpoint))throw Error('Expected isolated Pages origin');
@@ -40,6 +41,7 @@ export function compile(snapshot,index,{origin,shards}){
   const groups=new Map();
   for(const s of [...t.sources].sort(compareSources)){
    const stream=streamFor(s,index);if(!stream){omitted++;continue;}
+   if(prehraj && s.size_label && stream.infoHash) stream.size_label=s.size_label;
    const key=`${s.season}:${s.episode}`;let g=groups.get(key);
    if(!g){g={season:Number(s.season),episode:Number(s.episode),streams:[]};groups.set(key,g);}
    if(!s.online) {
@@ -49,24 +51,36 @@ export function compile(snapshot,index,{origin,shards}){
   }
   if(!groups.size)continue;
   const type=[...groups.values()].some(g=>g.episode>0)?'series':'movie',meta=metaFor(t,id,type,origin);
+  const match=prehraj?{title:t.title,aliases:t.aliases,year:t.year}:undefined;
   if(type==='series'){
-   meta.videos=[...groups.values()].filter(g=>g.episode>0).sort((a,b)=>a.season-b.season||a.episode-b.episode).map(g=>({id:`${id}-${g.season}-${g.episode}`,title:g.title||`S${String(g.season).padStart(2,'0')}E${String(g.episode).padStart(2,'0')}`,season:g.season,episode:g.episode,overview:g.overview||undefined,runtime:g.runtime||undefined,thumbnail:g.thumbnail||undefined,released:g.released?`${g.released}T00:00:00.000Z`:undefined,streams:g.streams,available:true}));
+   if(prehraj)meta.match=match;
+   meta.videos=[...groups.values()].filter(g=>g.episode>0).sort((a,b)=>a.season-b.season||a.episode-b.episode).map(g=>({id:`${id}-${g.season}-${g.episode}`,title:g.title||`S${String(g.season).padStart(2,'0')}E${String(g.episode).padStart(2,'0')}`,season:g.season,episode:g.episode,overview:g.overview||undefined,runtime:g.runtime||undefined,thumbnail:g.thumbnail||undefined,released:g.released?`${g.released}T00:00:00.000Z`:undefined,...(prehraj?{originalStreams:g.streams}:{streams:g.streams}),available:true}));
    videos+=meta.videos.length;
   }else{
-   put(shard+1,`stream/movie/${id}.json`,{streams:[...groups.values()].flatMap(g=>g.streams)});videos++;
+   put(shard+1,`stream/movie/${id}.json`,{match,streams:[...groups.values()].flatMap(g=>g.streams)});videos++;
   }
   put(shard+1,`meta/${type}/${id}.json`,{meta});
   catalogs[type].push({id,type,name:t.title,poster:t.poster||undefined,posterShape:'poster',genres:t.genres||[],links:genreLinks(t,type,origin),releaseInfo:t.year?String(t.year):undefined});
   search[type].push({meta:{id,type,name:t.title,poster:t.poster||undefined,releaseInfo:t.year?String(t.year):undefined},names:[...new Set([t.title,...(t.aliases||[])].map(normalize))]});
  }
- const manifest={id:'cz.videoteka.static',version:'1.3.4',name:'Videotéka',logo:origin+'/landing-assets/logo.png',
+ const manifest={id:'cz.videoteka.static',version:prehraj?'1.4.0':'1.3.4',name:'Videotéka',logo:origin+'/landing-assets/logo.png',
  description:'🎬 Filmy a seriály hezky česky. Novinky, české názvy a hodnocení ČSFD. Zdarma a bez registrace.',
- types:['movie','series'],resources:['catalog',{name:'meta',types:['movie','series'],idPrefixes:shards.map((_,i)=>`vt${i}-`)},{name:'stream',types:['movie'],idPrefixes:shards.map((_,i)=>`vt${i}-`)}],
+ types:['movie','series'],resources:['catalog',{name:'meta',types:['movie','series'],idPrefixes:shards.map((_,i)=>`vt${i}-`)},{name:'stream',types:prehraj?['movie','series']:['movie'],idPrefixes:shards.map((_,i)=>`vt${i}-`)}],
  catalogs:['movie','series'].map(type=>({type,id:'recent',name:'Videot\u00e9ka',extra:[{name:'genre',isRequired:false,options:[...new Set(catalogs[type].flatMap(t=>t.genres))].sort((a,b)=>a.localeCompare(b,'cs'))},{name:'skip',isRequired:false}]})),behaviorHints:{adult:false,p2p:true}};
  manifest.catalogs.push(...['movie','series'].map(type=>({type,id:'search',name:'Videotéka',extra:[{name:'search',isRequired:true},{name:'skip',isRequired:false}]})));
  const searchData=Object.fromEntries(Object.entries(search).map(([type,rows])=>[type,packIndex(rows)]));
- sites[0].set('_worker.js',readFileSync(new URL('./search-worker.mjs',import.meta.url),'utf8').replaceAll('export function ', 'function ').replace('/* BUNDLED_SEARCH */ {}',()=>JSON.stringify(searchData)));
+ sites[0].set('_worker.js',readFileSync(new URL('./search-worker.mjs',import.meta.url),'utf8').replaceAll('export function ', 'function ').replace('/* BUNDLED_SEARCH */ {}',()=>`{movie:()=>(${JSON.stringify(searchData.movie)}),series:()=>(${JSON.stringify(searchData.series)})}`));
  put(0,'_routes.json',{version:1,include:['/catalog/movie/search/*','/catalog/series/search/*'],exclude:[]});
+ if(prehraj){
+  const read=name=>readFileSync(new URL('./'+name+'.mjs',import.meta.url),'utf8');
+  const code=['prehraj-match','prehraj-client','prehraj-streams'].map(read)
+    .map(src=>src.replace(/^import .*;$/gm,'').replace(/^export /gm,'')).join('\n');
+  const base=sites[0].get('_worker.js').replace('export default createSearchWorker(', 'const baseWorker=createSearchWorker(');
+  sites[0].set('_worker.js',base+'\n'+code+'\nexport default withPrehraj(baseWorker,'+JSON.stringify(shards)+',fetch,prehrajClient,'+JSON.stringify(randomUUID())+');');
+  const routes=JSON.parse(sites[0].get('_routes.json'));
+  routes.include.push('/stream/movie/*','/stream/series/*');
+  sites[0].set('_routes.json',JSON.stringify(routes));
+ }
  put(0,'manifest.json',manifest);
  for(const type of ['movie','series']){
   const items=catalogs[type];put(0,`catalog/${type}/recent.json`,{metas:items.slice(0,100)});
@@ -84,6 +98,7 @@ export function compile(snapshot,index,{origin,shards}){
 
  }
  sites[0].set('_redirects',shards.flatMap((host,i)=>[`/meta/:type/vt${i}-* ${host}/meta/:type/vt${i}-:splat 302`,`/stream/movie/vt${i}-* ${host}/stream/movie/vt${i}-:splat 302`]).join('\n')+'\n');
+ if(prehraj)sites[0].set('_redirects',sites[0].get('_redirects').split('\n').filter(line=>!line.startsWith('/stream/')).join('\n'));
  sites[0].set('_redirects', sites[0].get('_redirects') + '/prava ' + new URL('/prava', statusUrl).href + ' 302\n');
  const summary={schema:1,searchWorkerBytes:Buffer.byteLength(sites[0].get('_worker.js')),searchTrigrams:Object.fromEntries(Object.entries(searchData).map(([type,data])=>[type,Object.keys(data.grams).length])),catalogueVersion:snapshot.catalogueVersion,movies:catalogs.movie.length,series:catalogs.series.length,videos,streams,omittedUnverifiedSources:omitted};
  if(omitted)throw Error(`Missing file indices for ${omitted} source rows; regenerate the SKTorrent release`);
