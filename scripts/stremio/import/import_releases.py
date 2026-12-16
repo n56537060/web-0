@@ -62,5 +62,6 @@ def run(args):
  with log.open('ab') as output:
   subprocess.run(command(args),input=('BEGIN;\n'+''.join(Path(__file__).with_name(name).read_text(encoding='utf-8-sig') for name in ['file-index.sql','automatic-links.sql','library.sql'])+'\nANALYZE; COMMIT;').encode('utf-8'),stdout=output,stderr=subprocess.STDOUT,check=True)
  print('Imported and linked',flush=True)
+ return index
 if __name__=='__main__':
  p=argparse.ArgumentParser();p.add_argument('--releases',required=True);p.add_argument('--container',default='videoteka-mvp-db');p.add_argument('--log',required=True);p.add_argument('--database',default='videoteka');run(p.parse_args())

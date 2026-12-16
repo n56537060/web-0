@@ -19,7 +19,7 @@ SELECT row_to_json(r) FROM (
  JOIN sources s ON s.title_id=lib.title_id ORDER BY lib.available_at DESC,lib.title_id
 ) r; ROLLBACK;
 """
-def export(output,version,container=None,database='videoteka'):
+def export(output,version,container=None,database='videoteka',enrich=None):
  command=(['docker','exec','-i',container] if container else [])+['psql','-X','-qAt','-v','ON_ERROR_STOP=1','-U','videoteka','-d',database]
  # SQL output is streamed one title per line; stderr remains visible and failures abort.
  with Path(output).open('w',encoding='utf-8') as out:
@@ -30,6 +30,7 @@ def export(output,version,container=None,database='videoteka'):
    row=json.loads(raw)
    if any(type(s.get('file_index')) is not int or s['file_index']<0 for s in row['sources']):
     proc.kill();proc.wait();raise ValueError('Missing original file_index; regenerate SKTorrent release')
+   if enrich:enrich(row)
    if count:out.write(',')
    out.write(json.dumps(row,ensure_ascii=False,separators=(',',':')));count+=1
   if proc.wait():raise RuntimeError('Snapshot query failed')

@@ -21,6 +21,11 @@ function metaFor(t,id,type,origin){
  ...(t.directors||[]).map(p=>({name:p.name,category:'Directors',url:p.url})),
  {name:Number.isFinite(t.rating)?`\u010cSFD ${t.rating} %`:'\u010cSFD',category:'Hodnocen\u00ed',url:t.url}]};
 }
+function compareSources(a,b){
+ if(a.online && b.online) return b.height-a.height || a.video_id-b.video_id;
+ if(a.online || b.online) return a.online ? -1 : 1;
+ return (b.seeds??-1)-(a.seeds??-1)||a.torrent_id.localeCompare(b.torrent_id);
+}
 export function compile(snapshot,index,{origin,shards}){
  if(snapshot.schema!==1||index.schema!==1)throw Error('Unsupported schema');
  if(!Array.isArray(shards)||shards.length<1||shards.length>40)throw Error('Expected 1..40 data sites');
@@ -28,15 +33,19 @@ export function compile(snapshot,index,{origin,shards}){
  const sites=[new Map(),...shards.map(()=>new Map())],catalogs={movie:[],series:[]};const search={movie:[],series:[]};let omitted=0,streams=0,videos=0;
  const put=(site,url,data)=>{if(sites[site].has(url))throw Error('Duplicate asset '+url);sites[site].set(url,JSON.stringify(data));};
  const sorted=[...snapshot.titles].sort((a,b)=>b.available_at.localeCompare(a.available_at)||Number(a.title_id)-Number(b.title_id));
+ put(0,'online-ids.json',{schema:1,ids:[...new Set(sorted.map(t=>Number(t.title_id)))].sort((a,b)=>a-b)});
  for(const t of sorted){
   if(!Number.isSafeInteger(Number(t.title_id)))throw Error('Invalid title ID');
   const shard=Number(t.title_id)%shards.length,id=`vt${shard}-${t.title_id}`;
   const groups=new Map();
-  for(const s of [...t.sources].sort((a,b)=>(b.seeds??-1)-(a.seeds??-1)||a.torrent_id.localeCompare(b.torrent_id))){
+  for(const s of [...t.sources].sort(compareSources)){
    const stream=streamFor(s,index);if(!stream){omitted++;continue;}
    const key=`${s.season}:${s.episode}`;let g=groups.get(key);
-   if(!g){g={season:Number(s.season),episode:Number(s.episode),title:s.episode_title,overview:s.episode_description,runtime:s.episode_runtime,thumbnail:s.episode_thumbnail,released:s.episode_released,streams:[]};groups.set(key,g);}
-   if(!g.streams.some(x=>x.infoHash===stream.infoHash&&x.fileIdx===stream.fileIdx)){g.streams.push(stream);streams++;}
+   if(!g){g={season:Number(s.season),episode:Number(s.episode),streams:[]};groups.set(key,g);}
+   if(!s.online) {
+    g.title=s.episode_title;g.overview=s.episode_description;g.runtime=s.episode_runtime;g.thumbnail=s.episode_thumbnail;g.released=s.episode_released;
+   }
+   if(!g.streams.some(x=>stream.url ? x.url===stream.url : x.infoHash===stream.infoHash&&x.fileIdx===stream.fileIdx)){g.streams.push(stream);streams++;}
   }
   if(!groups.size)continue;
   const type=[...groups.values()].some(g=>g.episode>0)?'series':'movie',meta=metaFor(t,id,type,origin);
