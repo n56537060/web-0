@@ -1,0 +1,39 @@
+name: Restore previous Stremio release
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'JS'
+          import {guard} from './scripts/stremio/publication-lock.mjs';
+          import {readFileSync} from 'node:fs';
+          const {root,data}=JSON.parse(readFileSync('scripts/stremio/sites.json'));
+          const api=async(path,method='GET')=>{
+            const res=await fetch('https://api.cloudflare.com/client/v4/accounts/'+process.env.CF_ACCOUNT+'/pages/projects/'+path,{method,headers:{Authorization:'Bearer '+process.env.CF_TOKEN}});
+            const body=await res.json();
+            if(!res.ok||!body.success) throw Error('Pages '+res.status+' '+body.errors?.[0]?.code);
+            return body.result;
+          };
+          await guard();
+          const plans=await Promise.all([root,...data].map(async name=>{
+            const project=await api(name);
+            const list=await api(name+'/deployments?env=production&per_page=10');
+            const [current,previous]=list.filter(x=>x.environment==='production'&&x.latest_stage.status==='success');
+            console.log(name,current.created_on,previous.created_on,current.deployment_trigger.metadata.commit_hash);
+            if(project.canonical_deployment.id!==current.id || !current.deployment_trigger.metadata.commit_hash?.startsWith('97c0c83'))throw Error('Unexpected release');
+            return name+'/deployments/'+previous.id+'/rollback';
+          }));
+          await guard();
+          await Promise.all(plans.map(async path=>{await api(path,'POST');console.log('Restored',path.split('/')[0]);}));
+          await guard();
+          JS
+
