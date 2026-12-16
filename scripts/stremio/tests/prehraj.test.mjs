@@ -166,3 +166,14 @@ test('edge survives cold starts, respects expiry, release boundaries and private
   edge.match=edge.put=async()=>{throw Error('offline');};
   assert.equal((await (await get(worker())).json()).streams.length,2);
 });
+
+test('static fetch uses manual redirects and never follows a redirect',async()=>{
+  let mode;
+  const worker=withPrehraj(null,['https://data.pages.dev'],async(url,options)=>{
+    mode=options.redirect;
+    return Response.redirect('https://example.org/');
+  });
+  const result=await worker.fetch(new Request('https://test.pages.dev/stream/movie/vt0-1.json'),{});
+  assert.equal(mode,'manual');
+  assert.equal(result.status,503);
+});

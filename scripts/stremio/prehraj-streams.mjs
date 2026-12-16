@@ -125,8 +125,11 @@ export function withPrehraj(searchWorker, hosts, send=fetch, create=prehrajClien
     let original=[];
     try {
       const endpoint=movie?'stream/movie/':'meta/series/';
-      const res=await requestFetch(hosts[shard]+'/'+endpoint+id+'.json',{redirect:'error',signal:AbortSignal.timeout(5000)});
-      if(!res.ok)return reply([],res.status===404?404:503);
+      const res=await requestFetch(hosts[shard]+'/'+endpoint+id+'.json',{redirect:'manual',signal:AbortSignal.timeout(5000)});
+      if(!res.ok){
+        console.warn('Static stream lookup HTTP',res.status);
+        return reply([],res.status===404?404:503);
+      }
       const data=await res.json();
       const group=movie?data:data.meta.videos.find(v=>v.id===id+suffix);
       if(!group)return reply([],404);
@@ -149,6 +152,9 @@ export function withPrehraj(searchWorker, hosts, send=fetch, create=prehrajClien
         return hit(entry,'miss');
       }
       return reply([...extra,...original]);
-    } catch {return reply(original,original.length?200:503);}
+    } catch (error) {
+      console.warn('Stream lookup failed',error.name);
+      return reply(original,original.length?200:503);
+    }
   }};
 }
