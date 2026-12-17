@@ -253,5 +253,46 @@ class Matching(unittest.TestCase):
         self.assertEqual(self.match(paths, titles)[0], [])
 
 
+    def test_linked_pack_with_one_trailing_extra(self):
+        index = SeriesIndex()
+        index.add(dict(id=1, title="Test", kind="seriál"))
+        index.add(dict(id=2, series_id=1, title="Test - AB&C", kind="série", season=2))
+        for n in range(1, 4):
+            index.add(dict(series_id=1, parent_id=2, season=2, episode=n, title=f"Part {n}"))
+        index.finish()
+
+        def run(title, numbers):
+            row = enrich(dict(csfd_ids=[2], title=title, files=[
+                dict(path=f"Test - S09E{n:02}.mkv") for n in numbers]))
+            index.match(row)
+            return [f["codes"] for f in row["files"]]
+
+        self.assertEqual(run("Test S9 AB&C", [1, 2, 3, 4]),
+                         [[dict(season=2, episode=n)] for n in range(1, 4)] + [[]])
+        self.assertFalse(any(run("Test S9 AB&C", [1, 3, 4])))
+        self.assertFalse(any(run("Test S9 Other", [1, 2, 3, 4])))
+
+    def test_aliases_confirm_intervals_without_replacing_primary_titles(self):
+        index = SeriesIndex()
+        index.add(dict(id=1, title="Test", kind="seriál"))
+        for n, label in enumerate(["First voyage", "New world", "Last call"], 1):
+            index.add(dict(series_id=1, season=2, episode=n, title=f"Původní {n}", aliases=[label]))
+        index.finish()
+
+        def run(labels):
+            row = enrich(dict(csfd_ids=[1], title="Test S9", files=[
+                dict(path=f"Test - {700+n} - AB{n:03} - {label} [DVD].mkv")
+                for n, label in enumerate(labels, 1)]))
+            index.match(row)
+            return [f["codes"] for f in row["files"]]
+
+        self.assertEqual(run(["First voyage", "Unknown", "Last call"]),
+                         [[dict(season=2, episode=n)] for n in range(1, 4)])
+        self.assertEqual(index.episodes[1][2, 1], "Původní 1")
+        self.assertFalse(any(run(["Last call", "Unknown", "First voyage"])))
+        index.aliases[1][2, 2] = ["First voyage"]
+        self.assertFalse(any(run(["First voyage", "Unknown", "Last call"])))
+
+
 if __name__ == "__main__":
     unittest.main()

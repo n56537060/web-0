@@ -169,6 +169,9 @@ class SeriesIndex:
         self.series = {}
         self.parents = {}
         self.pending = []
+        self.aliases = defaultdict(dict)
+        self.known_ranges = defaultdict(set)
+        self.alias_neighbors = defaultdict(lambda: defaultdict(set))
         self.children = defaultdict(dict)
         self.season_names = {}
         self.plans = {}
@@ -186,11 +189,11 @@ class SeriesIndex:
             self.parents[row["id"]] = (row.get("series_id") or row.get("parent_id"), row.get("season"))
         if row.get("episode"):
             self.pending.append((row.get("series_id"), row.get("parent_id"), row.get("season"),
-                                 row["episode"], row["title"]))
+                                 row["episode"], row["title"], row.get("aliases") or ()))
 
     def finish(self):
         numbers = defaultdict(set)
-        for root, parent, season, _, _ in self.pending:
+        for root, parent, season, _, _, _ in self.pending:
             if parent in self.parents and season is not None and root in (None, self.parents[parent][0]):
                 numbers[parent].add(season)
         for parent, seasons_found in numbers.items():
@@ -198,10 +201,12 @@ class SeriesIndex:
             if declared is None and len(seasons_found) == 1:
                 self.parents[parent] = root, next(iter(seasons_found))
 
-        for root, parent, season, number, title in self.pending:
+        for root, parent, season, number, title, aliases in self.pending:
             parent_root, parent_season = self.parents.get(parent, (parent, None))
             table = self.episodes[root or parent_root]
             key = (season or parent_season or 1, number)
+            if aliases:
+                self.aliases[root or parent_root][key] = aliases
             table[key] = None if key in table else title
             if parent in self.parents and root in (None, parent_root) and key[0] == parent_season:
                 children = self.children[parent]
@@ -216,6 +221,8 @@ class SeriesIndex:
             if sn:
                 names[root].append((sn, self.season_names[ref]))
         self.plans.clear()
+        self.known_ranges.clear()
+        self.alias_neighbors.clear()
         self.confirmed.clear()
         for row in rows:
             ids = row.get("csfd_ids", [])
@@ -231,6 +238,9 @@ class SeriesIndex:
                     self.plans[root] = ReleasePlan(self.series[root], names[root], self.episodes[root])
                 if season is not None:
                     self.plans[root].collect(row, season)
+                    if root in self.aliases:
+                        alias_alignment(row["files"], self.episodes[root], self.aliases[root],
+                                        season, self.known_ranges[root])
             for local, files in numbered_groups(row["files"]).items():
                 ranges[root, season][local].update(files.values())
             # Record title-confirmed boundaries before processing absolute numbers.
@@ -238,6 +248,9 @@ class SeriesIndex:
             if ids[0] == root and self.episodes.get(root):
                 resolve(row["files"], self.series[root], row["title"], None, self.episodes[root])
                 self.plans[root].collect(row, season)
+                if root in self.aliases and any(not f["codes"] for f in row["files"]):
+                    alias_alignment(row["files"], self.episodes[root], self.aliases[root], None,
+                                    self.known_ranges[root], collect=self.alias_neighbors[root])
                 changes = root_changes(row["files"], self.episodes[root])
                 self.confirmed[root].update(key for key, method in changes.values() if method == "title")
         self.offsets.clear()
@@ -307,6 +320,11 @@ class SeriesIndex:
                 self.methods.update(self.plans[root].apply(row, episodes))
             self.methods.update(fill_sequence(files, self.series[root], episodes))
 
+        if root in self.aliases and episodes:
+            matches = alias_alignment(row["files"], self.episodes[root], self.aliases[root],
+                                      season, self.known_ranges[root], neighbors=self.alias_neighbors.get(root))
+            self.methods.update(apply_aliases(matches, self.episodes[root], season))
+
     def restore_groups(self, row, groups, root, season, ref):
         files = row["files"]
         known = defaultdict(set)
@@ -341,6 +359,14 @@ class SeriesIndex:
             elif (not linked or len(hint) > 1) and local in hint and numbers == known[local] and (len(hint) == 1 or set(groups) == hint):
                 target = local
                 method = "complete-pack"
+            elif (any(n and n.casefold() in row["title"].casefold() and
+                      " "+normalize(n)+" " in title for n in self.season_names[ref])
+                  and not votes and len(groups) == 1 and len(missing) == len(group)
+                  and not occupied and known[season] and numbers == known[season] | {len(known[season])+1}
+                  and known[season] == set(range(1, len(known[season])+1))
+                  and all(re.fullmatch(r"(?i).*?\bS\d+E\d+\.[a-z0-9]+", files[i]["path"]) for i in group)):
+                # One trailing special beyond the linked season. Never renumber gaps.
+                method = "season-title"
             elif (root, season, local) in self.offsets:
                 offset = self.offsets[root, season, local]
                 method = "range"
@@ -361,6 +387,112 @@ class SeriesIndex:
                 evidence = "title" if i in hits else method
                 files[i]["match_method"] = evidence
                 self.methods[evidence] += 1
+
+
+
+def numbered_title(path):
+    """Extract the local numbering scheme, index and complete episode label."""
+    stem = re.split(r"[/\\]", path)[-1].rsplit(".", 1)[0]
+    match = re.search(r"(?i)(?:^| - )([a-z]+)(\d+) - (.+)", stem)
+    if match:
+        return match[1].lower(), int(match[2]), re.split(r"\s+\[", match[3])[0]
+    match = re.search(r"(?i)(?:^|[. _-])s(\d+)e(\d+)[. _-]+(.+)", stem)
+    if match:
+        label = re.split(r"(?i)[. _-](?:480|720|1080|2160)p\b", match[3])[0]
+        return "s"+str(int(match[1])), int(match[2]), label
+    match = re.match(r"(?i)^\[\.?ep(\d+)\].*? - (.+)", stem)
+    if match:
+        return "ep", int(match[1]), match[2].rsplit(" - ", 1)[-1]
+    return None
+
+
+def alias_key(text):
+    return normalize(text.replace("'", "").replace("’", ""))
+
+
+def alias_alignment(files, episodes, aliases, linked, known_ranges, *, collect=None, neighbors=None):
+    """Resolve a single ordered release. Only interpolate between compatible anchors."""
+    numbers = {}
+    scheme = None
+    for f in files:
+        if f["preview"]:
+            continue
+        parsed = numbered_title(f["path"])
+        if not parsed or len(f["codes"]) > 1:
+            return {}
+        prefix, n, label = parsed
+        if not n or n in numbers or scheme not in (None, prefix):
+            return {}
+        scheme = prefix
+        numbers[n] = (f, alias_key(label))
+    if not numbers:
+        return {}
+    labels = defaultdict(set)
+    for key, primary in episodes.items():
+        if not primary or (linked and key[0] != linked):
+            continue
+        for title in (primary, *aliases.get(key, ())):
+            name = alias_key(title)
+            if meaningful(name):
+                labels[name].add(key)
+    anchors = {}
+    for n, (_, label) in sorted(numbers.items()):
+        targets = labels.get(label)
+        if targets:
+            if len(targets) != 1:
+                return {}
+            anchors[n], = targets
+    if len(anchors) < 2 or len({key[0] for key in anchors.values()}) != 1:
+        return {}
+    season = next(iter(anchors.values()))[0]
+    resolved = anchors.copy()
+    for a, b in zip(anchors, list(anchors)[1:]):
+        left, right = anchors[a][1], anchors[b][1]
+        if right <= left:
+            return {}
+        if right-left == b-a:
+            for n in range(a+1, b):
+                if n in numbers and episodes.get((season, left+n-a)):
+                    resolved[n] = season, left+n-a
+    # An absolute numbering prefix can continue across two release boundaries.
+    if collect is not None:
+        for n, key in anchors.items():
+            collect[scheme, n].add(key)
+        return {}
+    if neighbors and not linked:
+        for n in numbers.keys() - resolved.keys():
+            adjacent = [key for pos in (n-1,n+1) for key in neighbors.get((scheme,pos), ())]
+            if (len(adjacent) == 2 and adjacent[0][0] == adjacent[1][0] == season
+                    and adjacent[1][1] == adjacent[0][1]+2 and (n-1 in anchors or n+1 in anchors)
+                    and all(len(neighbors.get((scheme,pos), ())) == 1 for pos in (n-1,n+1))):
+                resolved[n] = (season, adjacent[0][1]+1)
+    # Another directly linked edition may confirm both ends of a complete run.
+    offsets = {key[1]-n for n, key in anchors.items()}
+    if len(offsets) == 1 and set(numbers) == set(range(1, len(numbers)+1)):
+        offset, = offsets
+        if linked and 1 in anchors and len(numbers) in anchors:
+            known_ranges.add((season, offset, len(numbers)))
+        elif not linked and (season, offset, len(numbers)) in known_ranges:
+            resolved = {n:(season, offset+n) for n in numbers}
+    return {n:(numbers[n][0], key, "title" if n in anchors else "title-offset")
+            for n,key in resolved.items() if episodes.get(key)}
+
+
+def apply_aliases(matches, episodes, linked):
+    changes = []
+    for f, key, method in matches.values():
+        codes = f["codes"]
+        if codes:
+            current = codes[0]["season"], codes[0]["episode"]
+            if current == key:
+                continue
+            if f.get("match_method") or (current in episodes and not (linked and method == "title")):
+                return
+        changes.append((f, key, method))
+    for f, (sn,n), method in changes:
+        f["codes"] = [dict(season=sn, episode=n)]
+        f["match_method"] = method
+        yield method
 
 
 def numbered_groups(files):
