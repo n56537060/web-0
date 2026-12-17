@@ -142,6 +142,108 @@ class Matching(unittest.TestCase):
     def test_unrelated_reference(self):
         self.assertEqual(self.match(["E01"], ref=42), [[]])
 
+    def test_closed_swap_even_for_two_files(self):
+        titles = [(1, 1, "První cesta"), (1, 2, "Velký závod")]
+        self.assertEqual(self.match(["S01E01 Velký závod", "S01E02 První cesta"], titles),
+                         [[(1, 2)], [(1, 1)]])
+        self.assertEqual(self.match(["S01E01 Jiný velký závod", "S01E02 První cesta"], titles),
+                         [[(1, 1)], [(1, 2)]])
+
+    def test_no_whole_folder_shift_from_single_hit(self):
+        titles = [(1, n, f"Závod číslo {n}") for n in range(1, 6)]
+        self.assertEqual(self.match(["S01E01 Závod číslo 3", "S01E02", "S01E03"], titles),
+                         [[(1, 1)], [(1, 2)], [(1, 3)]])
+
+    def test_numbered_pack_preserves_titles_and_season_break(self):
+        titles = [(1, 1, "Hajimari"), (1, 2, "Owari"), (2, 1, "V pasti"), (2, 2, "Návrat domů")]
+        paths = ["04 Návrat domů", "01 Hop v pasti", "03 V pasti", "02 Výlet"]
+        self.assertEqual(self.match(paths, titles), [[(2, 2)], [(1, 1)], [(2, 1)], [(1, 2)]])
+        self.assertEqual(self.match(paths[:-1], titles)[1], [])
+
+    def test_named_predecessor_uses_maxima_not_counts(self):
+        index = SeriesIndex()
+        index.add(dict(id=1, title="Test", kind="seriál"))
+        index.add(dict(id=2, title="Test - Zima", series_id=1, kind="série", aliases=["Winter"], season=3))
+        for n in range(1, 8):
+            index.add(dict(parent_id=2, series_id=1, season=3, episode=n, title=f"Episode {n}"))
+        index.finish()
+
+        def pack(ref, local, numbers, label):
+            return enrich(dict(csfd_ids=[ref], title=label, files=[
+                dict(path=f"S{local:02}E{n:02}.mkv") for n in numbers]))
+
+        def batches():
+            return [pack(1, 7, [1, 3], "Test Winter"), pack(2, 8, [1, 2], "Test"),
+                    pack(2, 9, [1, 2], "Test")]
+
+        index.plan_ranges(reversed(batches()))
+        rows = batches()
+        for row in rows:
+            index.match(row)
+        self.assertEqual([f["codes"] for row in rows for f in row["files"]],
+                         [[dict(season=3, episode=n)] for n in [1, 3, 4, 5, 6, 7]])
+
+    def test_combine_short_releases_with_unique_boundaries(self):
+        index = SeriesIndex()
+        index.add(dict(id=1, title="Test", kind="seriál"))
+        labels = ["První cesta", "Druhý krok", "Další výlet", "Cesta domů", "Závěrečný den"]
+        for n, title in enumerate(labels, 1):
+            index.add(dict(series_id=1, season=1, episode=n, title=title))
+        index.finish()
+
+        def pack(local, names):
+            return enrich(dict(csfd_ids=[1], title=f"Test S{local}", files=[
+                dict(path=f"S{local}E{n} {name}.mkv") for n, name in enumerate(names, 1)]))
+
+        index.plan_ranges([pack(3, labels[:2]), pack(4, [""]), pack(5, labels[3:])])
+        row = pack(4, [""])
+        index.match(row)
+        self.assertEqual(row["files"][0]["codes"], [dict(season=1, episode=3)])
+        self.assertEqual(row["files"][0]["match_method"], "combined")
+        index.plan_ranges([pack(3, labels[:2]), pack(4, [""])])
+        row = pack(4, [""])
+        index.match(row)
+        self.assertEqual(row["files"][0]["codes"], [dict(season=4, episode=1)])
+
+    def test_series_alias_and_swapped_reference(self):
+        index = SeriesIndex()
+        index.add(dict(id=1, title="Test", kind="seriál"))
+        index.add(dict(id=2, title="Test - Zima", series_id=1, kind="série", aliases=["Winter"], season=1))
+        labels = ["První cesta", "Druhý krok", "Další výlet", "Cesta domů"]
+        for n, title in enumerate(labels, 1):
+            index.add(dict(series_id=1, season=1, episode=n, title=title))
+        index.finish()
+
+        def pack(label, names):
+            return enrich(dict(csfd_ids=[1], title=label, files=[
+                dict(path=f"S3E{n} {name}.mkv") for n, name in enumerate(names, 1)]))
+
+        index.plan_ranges([pack("Test", [labels[i] for i in [0,2,1,3]]),
+                           pack("Test Winter", [""]*4), pack("Test Wintertime", [""]*4)])
+        row = pack("Test Winter", [""]*4)
+        index.match(row)
+        self.assertEqual([f["codes"] for f in row["files"]],
+                         [[dict(season=1, episode=1)], [], [], [dict(season=1, episode=4)]])
+        other = pack("Test Wintertime", [""]*4)
+        index.match(other)
+        self.assertTrue(all(f["codes"][0]["season"] == 3 for f in other["files"]))
+
+
+    def test_permutation_with_no_fixed_position_and_alternate_title(self):
+        titles = [(1, 1, "Návrat domů"), (1, 2, "První cesta"), (1, 3, "Velký závod")]
+        paths = ["S01E01 Vyprávění (Prvni cesta)", "S01E02 Velký závod", "S01E03 Návrat domů"]
+        self.assertEqual(self.match(paths, titles), [[(1, 2)], [(1, 3)], [(1, 1)]])
+
+    def test_unresolved_substring_does_not_confirm_a_sequence(self):
+        titles = [(1, 1, "Hajimari"), (1, 2, "Owari"), (2, 1, "V pasti"), (2, 2, "Návrat domů")]
+        paths = ["04 Návrat domů", "01 Hop v pasti", "03 Neznámý díl", "02 Výlet"]
+        self.assertEqual(self.match(paths, titles)[1], [])
+
+    def test_duplicate_number_cannot_fill_series(self):
+        titles = [(1, 1, "Hajimari"), (1, 2, "Owari"), (2, 1, "V pasti"), (2, 2, "Návrat domů")]
+        paths = ["01 Výlet", "02 Začínáme", "02 Další výlet", "04 Návrat domů"]
+        self.assertEqual(self.match(paths, titles)[0], [])
+
 
 if __name__ == "__main__":
     unittest.main()

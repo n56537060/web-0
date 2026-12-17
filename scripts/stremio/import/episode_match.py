@@ -171,6 +171,7 @@ class SeriesIndex:
         self.pending = []
         self.children = defaultdict(dict)
         self.season_names = {}
+        self.plans = {}
         self.offsets = {}
         self.methods = Counter()
         self.confirmed = defaultdict(set)
@@ -210,6 +211,12 @@ class SeriesIndex:
     def plan_ranges(self, rows):
         """Use maxima, not file counts: releases can overlap or omit episodes."""
         ranges = defaultdict(lambda: defaultdict(set))
+        names = defaultdict(list)
+        for ref, (root, sn) in self.parents.items():
+            if sn:
+                names[root].append((sn, self.season_names[ref]))
+        self.plans.clear()
+        self.confirmed.clear()
         for row in rows:
             ids = row.get("csfd_ids", [])
             if len(ids) != 1:
@@ -217,6 +224,12 @@ class SeriesIndex:
             root, season = self.parents.get(ids[0], (ids[0], None))
             if root not in self.series or (ids[0] in self.parents and season is None):
                 continue
+            if any(self.parents.get(x,(x,None))[0] != root for x in row.get("other_csfd_ids", [])):
+                continue
+            if self.episodes.get(root):
+                if root not in self.plans:
+                    self.plans[root] = ReleasePlan(self.series[root], names[root], self.episodes[root])
+                self.plans[root].collect(row, season)
             for local, files in numbered_groups(row["files"]).items():
                 ranges[root, season][local].update(files.values())
             # Record title-confirmed boundaries before processing absolute numbers.
@@ -232,7 +245,7 @@ class SeriesIndex:
             order = sorted(groups)
             if order[-1] - order[0] + 1 != len(order):
                 continue
-            if any(min(ns) != 1 or len(ns) < 3 for ns in groups.values()):
+            if any(min(ns) != 1 for ns in groups.values()):
                 continue
             target = {n for (sn, n), title in self.episodes[root].items() if sn == season and title}
             if not target or target != set(range(1, len(target) + 1)):
@@ -241,11 +254,17 @@ class SeriesIndex:
             if offset:
                 # A preceding pack may reference only the parent series.
                 prev = ranges.get((root, None), {}).get(order[0]-1)
-                if not prev or min(prev) != 1 or max(prev) != offset or len(prev) < .9 * offset:
+                if not prev or min(prev) != 1 or max(prev) != offset:
                     continue
             for local in order:
                 self.offsets[root, season, local] = offset
                 offset += max(groups[local])
+
+        by_root = defaultdict(dict)
+        for (root, sn, local), offset in self.offsets.items():
+            by_root[root][sn, local] = offset
+        for root, plan in self.plans.items():
+            plan.finish(by_root[root], self.confirmed[root])
 
     def match(self, row):
         ids = row.get("csfd_ids", [])
@@ -281,16 +300,17 @@ class SeriesIndex:
         if uncoded and episodes and root in self.series:
             recover_numbered_titles(uncoded, row, self.series[root], episodes)
 
+        if ids[0] == root and root in self.series and episodes:
+            if root in self.plans:
+                self.methods.update(self.plans[root].apply(row, episodes))
+            self.methods.update(fill_sequence(files, self.series[root], episodes))
+
     def restore_groups(self, row, groups, root, season, ref):
         files = row["files"]
         known = defaultdict(set)
-        labels = defaultdict(set)
         for key, title in self.episodes[root].items():
             if title:
                 known[key[0]].add(key[1])
-                label = normalize(title)
-                if meaningful(label):
-                    labels[label].add(key)
         occupied = {(c["season"], c["episode"]) for f in files for c in f["codes"]}
         hint = seasons(row["title"])
         if len(hint) == 2 and re.search(r"\d\.?\s*[-–—]\s*\d", row["title"]):
@@ -303,24 +323,20 @@ class SeriesIndex:
             numbers = set(group.values())
             if not missing or len(numbers) != len(group):
                 continue
-            hits = {}
-            for i in group:
-                name = re.split(r"[/\\]", files[i]["path"])[-1].rsplit(".", 1)[0]
-                words = normalize(name).split()
-                for start in range(len(words)):
-                    matches = labels.get(" ".join(words[start:]))
-                    if matches:
-                        if len(matches) == 1:
-                            hits[i] = next(iter(matches))
-                        break
+            hits = title_hits(files, group, self.episodes[root])
             votes = {(sn, n-group[i]) for i, (sn,n) in hits.items()}
             target, offset = season, 0
-            if len(votes) == 1 and len(hits) >= max(3, .6 * len(group)):
+            matched = {group[i] for i in hits}
+            covers_target = False
+            if len(votes) == 1 and len(matched) > 1:
+                sn, _ = next(iter(votes))
+                covers_target = {n for _, n in hits.values()} == known[sn]
+            if len(votes) == 1 and (covers_target or {min(numbers), max(numbers)} <= matched):
                 target, offset = next(iter(votes))
                 method = "title-offset"
-            elif linked and (not hint or season in hint) and len(groups) == 1 and numbers == known[season] and len(numbers) >= 3 and not votes:
+            elif linked and (not hint or season in hint) and len(groups) == 1 and numbers == known[season] and not votes:
                 method = "season-title"
-            elif (not linked or len(hint) > 1) and local in hint and len(numbers) >= 3 and numbers == known[local] and (len(hint) == 1 or set(groups) == hint):
+            elif (not linked or len(hint) > 1) and local in hint and numbers == known[local] and (len(hint) == 1 or set(groups) == hint):
                 target = local
                 method = "complete-pack"
             elif (root, season, local) in self.offsets:
@@ -355,57 +371,293 @@ def numbered_groups(files):
     return groups
 
 
-def root_changes(files, episodes):
-    """Align a complete folder using unique titles from the whole series."""
-    groups = defaultdict(dict)
-    for i, file in enumerate(files):
-        if file["preview"] or len(file["codes"]) != 1:
-            continue
-        folder, _, _ = file["path"].replace("\\", "/").rpartition("/")
-        code = file["codes"][0]
-        groups[folder, code["season"]][i] = code["episode"]
-    complete = [(sn, group) for (_, sn), group in groups.items()
-                if len(group) >= 3 and set(group.values()) == set(range(1, len(group)+1))]
-    if not complete:
-        return {}
+
+def title_hits(files, group, episodes, *, strict=False):
+    """Match the longest unique suffix. Avoid treating a word inside a title as a title."""
     labels = defaultdict(set)
     for key, title in episodes.items():
         name = normalize(title or "")
         if meaningful(name):
             labels[name].add(key)
-    changes = {}
-    for local, group in complete:
-        hits = {}
-        for i in group:
-            stem = re.split(r"[/\\]", files[i]["path"])[-1].rsplit(".", 1)[0]
-            words = normalize(stem).split()
-            for start in range(min(25, len(words))):
-                candidates = labels.get(" ".join(words[start:]))
-                if candidates:
-                    if len(candidates) == 1:
-                        hits[i] = next(iter(candidates))
-                    break
-        if len(hits) < 3:
-            continue
-        votes = Counter((s, n-group[i]) for i, (s,n) in hits.items())
-        (season, offset), support = votes.most_common(1)[0]
-        if support < .6 * len(group):
-            continue
-        expected = {i: (season, n+offset) for i, n in group.items()}
+    hits = {}
+    for i in group:
+        stem = re.split(r"[/\\]", files[i]["path"])[-1].rsplit(".", 1)[0]
+        words = normalize(stem).split()
+        for start in range(len(words)):
+            candidates = labels.get(" ".join(words[start:]))
+            if candidates:
+                boundary = not strict or not start or words[start-1][-1].isdigit()
+                if not boundary:
+                    # An alternate title in parentheses or after a release tag.
+                    boundary = any(normalize(stem[m.end():]) == " ".join(words[start:])
+                                   for m in re.finditer(r"[(._-]", stem))
+                if len(candidates) == 1 and boundary:
+                    hits[i] = next(iter(candidates))
+                break
+    return hits
+
+
+def alignment(group, hits, episodes):
+    """Accept only a unique interval, including closed permutations inside it."""
+    candidates = set()
+    for sn, offset in {(s, n-group[i]) for i, (s,n) in hits.items()}:
+        expected = {i: (sn, n+offset) for i, n in group.items()}
         actual = expected | hits
-        # Allow swapped titles only if they form a permutation of the same range.
         if set(actual.values()) != set(expected.values()) or not all(episodes.get(k) for k in actual.values()):
             continue
-        for i, key in actual.items():
-            if key != (local, group[i]):
+        candidates.add((sn, offset))
+    if len(candidates) == 1:
+        return candidates.pop()
+
+
+def root_changes(files, episodes):
+    groups = defaultdict(dict)
+    for i, file in enumerate(files):
+        if file["preview"] or len(file["codes"]) != 1:
+            continue
+        folder = file["path"].replace("\\", "/").rpartition("/")[0]
+        code = file["codes"][0]
+        groups[folder, code["season"]][i] = code["episode"]
+    changes = {}
+    for (_, local), group in groups.items():
+        if set(group.values()) != set(range(1, len(group)+1)):
+            continue
+        hits = title_hits(files, group, episodes)
+        if not hits:
+            continue
+        if set(hits.values()) == {(local, group[i]) for i in hits}:
+            interval = (local, 0)
+        else:
+            interval = alignment(group, hits, episodes)
+        if not interval:
+            continue
+        season, offset = interval
+        if interval == (local, 0):
+            moved = {i for i, key in hits.items() if key != (local, group[i])}
+            if not moved:
+                continue
+            strict = title_hits(files, moved, episodes, strict=True)
+            if moved != strict.keys():
+                continue
+        else:
+            # One matching title must never relocate an entire release.
+            aligned = {group[i] for i, key in hits.items() if key == (season, offset+group[i])}
+            if len(aligned) < 2 or len(group) not in aligned:
+                continue
+            if 1 not in aligned:
+                # The first title may be absent. Require either every other position
+                # or corroboration at both the next file and the end of the season.
+                full_tail = aligned == set(range(2, len(group)+1))
+                if not full_tail and (2 not in aligned or (season, offset+len(group)+1) in episodes):
+                    continue
+                if any(group[i] == 1 for i in hits):
+                    continue
+        for i, n in group.items():
+            key = hits.get(i, (season, n+offset))
+            if key != (local, n):
                 changes[i] = key, "title" if i in hits else "title-offset"
     return changes
 
 
-def absolute_tail(files, episodes, confirmed):
-    """Only accept a contiguous suffix ending exactly at the last CSFD episode."""
-    if not confirmed:
-        return {}
+def fill_sequence(files, title, episodes):
+    """A complete, uniquely numbered pack spanning all seasons of one series."""
+    useful = [f for f in files if not f["preview"]]
+    if len(useful) != len(episodes) or not episodes:
+        return
+    keys = sorted(episodes)
+    if keys[0] != (1, 1) or keys[-1][0] == 1:
+        return
+    for (s,n), key in zip(keys, keys[1:]):
+        if key not in ((s,n+1), (s+1,1)):
+            return
+    labels = defaultdict(set)
+    for key, name in episodes.items():
+        label = normalize(name or "")
+        if label and not label.isdigit() and label != normalize(title):
+            labels[label].add(key)
+    sequence = {}
+    confirmed = set()
+    conflicts = set()
+    title = normalize(title)
+    for f in useful:
+        stem = normalize(re.split(r"[/\\]", f["path"])[-1].rsplit(".", 1)[0])
+        rest = stem[len(title):] if title and stem.startswith(title) else ""
+        if rest.startswith(" ") or rest[:1].isdigit():
+            stem = rest.strip()
+        parsed = parse(stem + ".mkv", title)
+        if not parsed:
+            return
+        n, name, _ = parsed
+        if not n or n > len(keys) or n in sequence:
+            return
+        key = keys[n-1]
+        if f["codes"] and f["codes"] != [dict(season=key[0], episode=key[1])]:
+            return
+        if name in labels and key not in labels[name]:
+            return
+        sequence[n] = f
+        matches = [label for label in labels if " "+label+" " in " "+stem+" "]
+        if matches:
+            longest = max(matches, key=len)
+            if len(labels[longest]) == 1:
+                target, = labels[longest]
+                if key == target:
+                    confirmed.add(key)
+                else:
+                    conflicts.add(target)
+    if not confirmed or conflicts - confirmed:
+        return
+    for n, f in sequence.items():
+        if not f["codes"]:
+            s, e = keys[n-1]
+            f["codes"] = [dict(season=s, episode=e)]
+            f["match_method"] = "sequence"
+            yield "sequence"
+
+
+def release_key(row, local):
+    name = re.sub(r"(?i)\s*=\s*csfd.*$", "", row["title"])
+    name = re.sub(r"(?i)\bpart\s*\d+\b", "", name)
+    return local, normalize(name)
+
+
+class ReleasePlan:
+    """Collect raw numbering in pass one. Derived placements never vote for another move."""
+
+    def __init__(self, title, names, episodes):
+        self.labels = defaultdict(set)
+        self.lengths = Counter(s for s,n in episodes if episodes[s,n])
+        for sn, aliases in names:
+            for alias in aliases:
+                for part in alias.split("/"):
+                    label = normalize(part)
+                    if label and label != normalize(title) and not re.fullmatch(
+                            r"(?:season|serie|rada|sezona|series|s)? *\d+|\d+ (?:serie|rada|sezona)", label):
+                        self.labels[label].add(sn)
+        self.blocks = defaultdict(dict)
+        self.anchors = defaultdict(set)
+        self.swaps = set()
+        self.moves = {}
+        self.tails = []
+        self.episodes = episodes
+        self.options = defaultdict(set)
+
+    def season_for(self, name):
+        hits = [a for a in self.labels if " "+a+" " in " "+name+" "]
+        longest = [a for a in hits if not any(a != x and " "+a+" " in " "+x+" " for x in hits)]
+        matches = {s for a in longest for s in self.labels[a]}
+        return next(iter(matches)) if len(matches) == 1 else None
+
+    def collect(self, row, linked):
+        episodes = self.episodes
+        files = row["files"]
+        groups = numbered_groups(files)
+        if not groups and not linked:
+            hints = seasons(row["title"])
+            if len(hints) == 1:
+                numbers = absolute_numbers(files)
+                if numbers:
+                    self.tails.append((next(iter(hints)), set(numbers.values())))
+        for local, group in groups.items():
+            hits = title_hits(files, group, episodes)
+            numbers = set(group.values())
+            if len(numbers) != len(group):
+                continue
+            if numbers == set(range(1, len(group)+1)):
+                interval = alignment(group, hits, episodes)
+                if interval and len(hits) > 1:
+                    sn, offset = interval
+                    self.anchors[sn, len(group)].add(offset)
+                    for i, key in hits.items():
+                        if key != (sn, offset+group[i]):
+                            self.swaps.add((sn, offset, len(group), group[i]))
+            if linked or len(groups) != 1 or len(seasons(row["title"])) > 1:
+                continue
+            key = release_key(row, local)
+            block = self.blocks[local].setdefault(key, {})
+            for i, n in group.items():
+                block[n] = hits.get(i) if n not in block else False
+
+    def finish(self, offsets, confirmed):
+        # A leading pack can fill the gap before explicitly linked seasons.
+        for local, releases in self.blocks.items():
+            for key, block in releases.items():
+                sn = self.season_for(key[1])
+                if not sn or sn == local or min(block) != 1 or any(v is not None for v in block.values()):
+                    continue
+                size = max(block)
+                if offsets.get((sn, local+1)) == size and (sn, local+2) in offsets:
+                    self.moves[key] = (sn, 0, size, "adjacent")
+                elif len(block) == size and len(self.anchors[sn, size]) == 1:
+                    pos, = self.anchors[sn, size]
+                    self.moves[key] = (sn, pos, size, "season-name")
+        for local, ns in self.tails:
+            if (1, min(ns)-1) in confirmed and ns == set(range(min(ns), self.lengths[1]+1)):
+                self.blocks[local][local, ""] = {n-min(ns)+1:(1,n) for n in ns}
+        for sn, total in self.lengths.items():
+            if sum(len(positions) for (s,_), positions in self.anchors.items() if s == sn) >= 2:
+                self.combine(sn, total)
+        for key, choices in self.options.items():
+            if len(choices) == 1 and key not in self.moves:
+                sn, pos, size = next(iter(choices))
+                if (sn, pos) != (key[0], 0):
+                    self.moves[key] = (sn, pos, size, "combined")
+        self.blocks.clear()
+        self.anchors.clear()
+        self.options.clear()
+
+    def combine(self, sn, total):
+        """Keep all complete paths through consecutive releases, including ambiguous ones."""
+        for start in sorted(self.blocks):
+            frontier = {(0, 0): set()}
+            local = start
+            while frontier and local in self.blocks:
+                following = defaultdict(set)
+                for key, block in self.blocks[local].items():
+                    if len(block) != max(block) or False in block.values():
+                        continue
+                    named = self.season_for(key[1])
+                    if named and named != sn:
+                        continue
+                    hits = {n:v for n,v in block.items() if v}
+                    anchor = alignment({n:n for n in block}, hits, self.episodes) if hits else None
+                    for (pos, support), history in frontier.items():
+                        end = pos+len(block)
+                        if end > total:
+                            continue
+                        if anchor:
+                            if anchor != (sn, pos):
+                                continue
+                        elif any(value != (sn, pos+n) for n,value in hits.items()):
+                            continue
+                        count = min(2, support+int(bool(anchor and len(hits)>1)))
+                        path = history | {(key, pos, len(block))} if not hits else history
+                        if end == total and count == 2:
+                            for candidate, offset, size in path:
+                                self.options[candidate].add((sn, offset, size))
+                        elif end < total:
+                            following[end, count].update(path)
+                frontier = following
+                local += 1
+
+    def apply(self, row, episodes):
+        for local, group in numbered_groups(row["files"]).items():
+            move = self.moves.get(release_key(row, local))
+            if not move:
+                continue
+            sn, pos, size, method = move
+            for i, n in group.items():
+                f = row["files"][i]
+                if f.get("match_method") or n > size or not episodes.get((sn,pos+n)):
+                    continue
+                if (sn,pos,size,n) in self.swaps:
+                    f["codes"] = []
+                    continue
+                f["codes"] = [dict(season=sn, episode=pos+n)]
+                f["match_method"] = method
+                yield method
+
+def absolute_numbers(files):
     numbers = {}
     for i, file in enumerate(files):
         if file["preview"]:
@@ -416,6 +668,13 @@ def absolute_tail(files, episodes, confirmed):
             numbers[i] = int(match[1])
             if file["codes"] and file["codes"] != [{"season": 1, "episode": numbers[i]}]:
                 return {}
+    return numbers
+
+
+def absolute_tail(files, episodes, confirmed):
+    if not confirmed:
+        return {}
+    numbers = absolute_numbers(files)
     ids = set(numbers.values())
     if len(ids) < 5 or min(ids) <= 1 or (1, min(ids)-1) not in confirmed:
         return {}
