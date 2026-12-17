@@ -189,13 +189,21 @@ class Matching(unittest.TestCase):
         labels = ["První cesta", "Druhý krok", "Další výlet", "Cesta domů", "Závěrečný den"]
         for n, title in enumerate(labels, 1):
             index.add(dict(series_id=1, season=1, episode=n, title=title))
+        for local in (3, 5):
+            for n in (1, 2):
+                index.add(dict(series_id=1, season=local, episode=n, title=f"Episode {n}"))
         index.finish()
 
         def pack(local, names):
             return enrich(dict(csfd_ids=[1], title=f"Test S{local}", files=[
                 dict(path=f"S{local}E{n} {name}.mkv") for n, name in enumerate(names, 1)]))
 
-        index.plan_ranges([pack(3, labels[:2]), pack(4, [""]), pack(5, labels[3:])])
+        def numbered(local, names):
+            return enrich(dict(csfd_ids=[1], title=f"Test S{local}", files=[
+                dict(path=f"{n:02}.{name}.avi") for n, name in enumerate(names, 1)]))
+
+        # File names without SxxExx still supply boundaries in the planning pass.
+        index.plan_ranges([numbered(3, labels[:2]), pack(4, [""]), numbered(5, labels[3:])])
         row = pack(4, [""])
         index.match(row)
         self.assertEqual(row["files"][0]["codes"], [dict(season=1, episode=3)])

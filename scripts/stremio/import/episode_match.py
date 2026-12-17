@@ -229,13 +229,15 @@ class SeriesIndex:
             if self.episodes.get(root):
                 if root not in self.plans:
                     self.plans[root] = ReleasePlan(self.series[root], names[root], self.episodes[root])
-                self.plans[root].collect(row, season)
+                if season is not None:
+                    self.plans[root].collect(row, season)
             for local, files in numbered_groups(row["files"]).items():
                 ranges[root, season][local].update(files.values())
             # Record title-confirmed boundaries before processing absolute numbers.
             # Do not transfer a numbering offset from one release to another.
             if ids[0] == root and self.episodes.get(root):
                 resolve(row["files"], self.series[root], row["title"], None, self.episodes[root])
+                self.plans[root].collect(row, season)
                 changes = root_changes(row["files"], self.episodes[root])
                 self.confirmed[root].update(key for key, method in changes.values() if method == "title")
         self.offsets.clear()
