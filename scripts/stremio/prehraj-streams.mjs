@@ -1,4 +1,4 @@
-import {fallbackQuery,matchPrehraj,matchesSize} from './prehraj-match.mjs';
+import {alternateEpisode,episodeFilenames,fallbackQuery,matchPrehraj,matchesSize} from './prehraj-match.mjs';
 import {prehrajClient} from './prehraj-client.mjs';
 
 // Count fetches at the transport boundary, including the static JSON, login and retries.
@@ -16,6 +16,8 @@ export async function extraStreams(context, streams, provider, signal, remaining
   const sources = streams.filter(s=>s.infoHash && s.behaviorHints?.filename && s.size_label);
   const names = [...new Set(sources.map(s=>s.behaviorHints.filename))];
   if (!names.length) return {extra:[],complete:true};
+  const aliases = context.episode > 0 ? episodeFilenames(names) : null;
+  const matching = {...context,fileLabels:aliases?.labels};
   let complete = true;
 
   // Preserve input order even when responses arrive out of order.
@@ -39,13 +41,13 @@ export async function extraStreams(context, streams, provider, signal, remaining
     return data.filter(item=>/^[1-9]\d{0,15}$/.test(String(item?.id)));
   }
 
-  function select(items) {
+  function select(items, criteria = matching) {
     const selected = new Map(), buckets = new Map();
     for (const stream of sources) {
       const path = stream.behaviorHints.filename;
       const size_label = stream.size_label;
       if (!buckets.has(size_label)) buckets.set(size_label,items.filter(item=>matchesSize(size_label,Number(item.size))));
-      const match = matchPrehraj(context,{path,size_label},buckets.get(size_label));
+      const match = matchPrehraj(criteria,{path,size_label},buckets.get(size_label));
       if (!match) continue;
       const id = String(match.id);
       if (!selected.has(id)) selected.set(id,{stream,path,match});
@@ -64,16 +66,33 @@ export async function extraStreams(context, streams, provider, signal, remaining
     cursor += batch.length;
     selected = select(items);
   }
-  if (!selected.size && complete && !signal.aborted) {
-    const query = fallbackQuery(context);
-    if (query && !names.some(name=>name.toLowerCase()===query)) {
-      selected = select((await parallel([query],search)).flat());
-    }
+  const attempted = new Set(names.map(name=>name.toLowerCase()));
+  for (const query of [fallbackQuery(context),aliases?.query]) {
+    if (selected.size || !complete || signal.aborted) break;
+    if (!query || attempted.has(query)) continue;
+    if (remaining() < 2) { complete = false; break; }
+    attempted.add(query);
+    const criteria = query === aliases?.query ? {...matching,alteredLabel:query} : matching;
+    const results = (await parallel([query],search)).flat();
+    items.push(...results);
+    selected = select(results, criteria);
+  }
+
+  if (!selected.size && complete && !signal.aborted && remaining() > 0) {
+    const match = alternateEpisode(context, aliases?.labels, items);
+    if (match) selected.set(String(match.id), {match});
   }
 
   const extra = await parallel([...selected.keys()],async id=>{
     const {stream,path,match} = selected.get(id);
     const url = await provider.resolve(id,signal);
+    if (!stream) {
+      const videoSize = Number(match.size);
+      const mb = videoSize / 1048576;
+      const size = mb >= 1024 ? (mb/1024).toFixed(1)+' GB' : mb.toFixed(1)+' MB';
+      return {name:'Přehraj.to · '+size.replace('.',','), description:match.name, url,
+        behaviorHints:{videoSize,notWebReady:true}};
+    }
     return {
       name:stream.name.replace(/^SKTorrent/, 'Přehraj.to'), description:match.name,
       url, behaviorHints:{filename:path,videoSize:Number(match.size),

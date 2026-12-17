@@ -234,3 +234,88 @@ test('one fallback only after a complete miss, never on failure or absent size',
     assert.equal(calls.length,4);
   }
 });
+
+function episodeLookup(names, search, overrides={}) {
+  const sources=names.map((filename,i)=>({...torrent(i+1),behaviorHints:{filename},size_label:i?'115.1 MB':'1 GB'}));
+  const ctx={title:'Pokémon',season:1,episode:12,episodeTitle:'Squirtlí gang přichází',...overrides};
+  return extraStreams(ctx,sources,{search,resolve:async id=>id},new AbortController().signal);
+}
+
+test('require the whole sibling filename, series and matching size',async()=>{
+  const names=['1x12 Pokemon.mkv','12.Pozor na Squirtla.avi'];
+  const calls=[];
+  const result=await episodeLookup(names,async q=>{
+    calls.push(q);
+    return q===names[1] ? [file('12 Pozor na Squirtla',1),file('112 Pozor na Squirtla Pokemon',2),
+      file('12 Pozor na Squirtla Pokemon',3,500),file('12 Pozor na Squirtla Pokemon SUPR',4)] : [];
+  });
+  assert.deepEqual(calls,names);
+  assert.deepEqual(result.extra.map(s=>s.url),['4']);
+  assert.equal(result.extra[0].behaviorHints.filename,names[0]);
+});
+
+test('bare numbers and combinations cannot lend their name to another file',async()=>{
+  for(const label of ['01','1x01','S01E01','Díl 1','S01E01 1. díl','1 Epizoda 1']){
+    const result=await episodeLookup(['other.mkv',label+'.avi'],async()=>[file(label+' Pokemon CZ')]);
+    assert.deepEqual(result.extra,[]);
+  }
+});
+
+test('only one internal en retry after CSFD, without removing standalone EN',async()=>{
+  const calls=[];
+  const result=await episodeLookup(['1x10 Pokemon.mkv','10.Bulbasaur a utajená vesnice EN.avi','jiný deník.mkv'],async q=>{
+    calls.push(q);
+    return q==='10 bulbasaur a utaja vesnice en'?[file(q+' Pokemon')]:[];
+  },{episode:10,episodeTitle:'Bulbasaur a skrytá vesnice'});
+  assert.equal(calls.length,5);
+  assert.deepEqual(calls.slice(-2),['pokemon bulbasaur a skryta vesnice','10 bulbasaur a utaja vesnice en']);
+  assert.equal(result.extra.length,1);
+});
+
+test('no altered query after a CSFD match, provider error or for movies',async()=>{
+  for(const mode of ['hit','failure','movie']){
+    const calls=[];
+    const result=await episodeLookup(['25.Rozzuřený lidoop.avi'],async q=>{
+      calls.push(q);
+      if(calls.length===1)return [];
+      if(mode==='failure')throw Error('offline');
+      return mode==='hit'?[file('Pokémon Squirtlí gang přichází')]:[];
+    },mode==='movie'?{episode:0,year:2026}:{});
+    assert.equal(calls.length,2);
+    assert.equal(result.complete,mode!=='failure');
+    assert.equal(result.extra.length,mode==='hit'?1:0);
+  }
+});
+
+test('different encode requires series, number and full file label, reusing earlier results',async()=>{
+  const names=['1x49 Pokemon.mkv','49.Farfetch´D.avi'];
+  const ctx={episode:49,episodeTitle:'Farfetch’d: Kachní pokémon'};
+  const calls=[];
+  const wrong=['49 Meteorový pokus útok CZ ByDobby Pokemon','49 Farfetch D CZ',
+    '149 Farfetch D Pokemon','49 Farfetch D Pokemon S02E49','49 Farfetch D Pokemon trailer',
+    '1x49 Pokemon CZ','49 Farfetch D Pokemon S01E49-E50'];
+  const hits=wrong.map((name,i)=>file(name,10+i,335596749));
+  const result=await episodeLookup(names,async q=>{
+    calls.push(q);
+    return q===names[1]?[...hits,file('49 Farfetch´D CZ ByDobby Pokemon',2,335596749)]:[];
+  },ctx);
+  assert.deepEqual(calls,[...names,'pokemon farfetch d kachni pokemon']);
+  assert.deepEqual(result.extra.map(s=>s.url),['2']);
+  assert.equal(result.extra[0].name,'Přehraj.to · 320,1 MB');
+  assert.equal(result.extra[0].behaviorHints.videoSize,335596749);
+  assert.equal(result.extra[0].behaviorHints.filename,undefined);
+  assert.deepEqual((await episodeLookup(names,async()=>hits,ctx)).extra,[]);
+});
+
+test('a later size match wins, partial searches and movies never relax size',async()=>{
+  const names=['12.Pozor na Squirtla.avi'];
+  const other=file('12 Pozor na Squirtla Pokemon',2,335596749);
+  for(const mode of ['hit','failure','movie']){
+    const result=await episodeLookup(names,async q=>{
+      if(q===names[0])return [other];
+      if(mode==='failure')throw Error('offline');
+      return mode==='hit'?[file('Pokémon Squirtlí gang přichází',3)]:[];
+    },mode==='movie'?{episode:0,year:2026}:{});
+    assert.deepEqual(result.extra.map(s=>s.url),mode==='hit'?['3']:[]);
+  }
+});
