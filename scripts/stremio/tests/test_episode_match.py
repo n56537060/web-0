@@ -93,6 +93,44 @@ class Matching(unittest.TestCase):
         self.assertFalse(any(f["codes"] for f in files[1:]))
         self.assertFalse(any(f["codes"] for f in self.ranges([1,2,3,4])))
 
+    def test_root_anchors_and_absolute_tail(self):
+        index = SeriesIndex()
+        index.add(dict(id=1, title="Test", kind="seriál"))
+        labels = ["První cesta", "Návrat domů", "Pátý pokus", "Velký závod", "Druhý pokus"]
+        for n in range(101,111):
+            title = labels[n-101] if n <= 105 else f"Episode {n}"
+            index.add(dict(series_id=1, season=1, episode=n, title=title))
+        index.finish()
+
+        def pack(paths):
+            return enrich(dict(csfd_ids=[1], title="Test", files=[
+                dict(path=p+".mkv", file_index=i) for i,p in enumerate(paths)]))
+        def tail(nums):
+            return pack([f"Test - {n} - Unknown" for n in nums])
+
+        paths = [f"S02E{i+1} {labels[n]}" for i,n in enumerate([0,2,1,3,4])]
+        index.plan_ranges([tail(range(106,111)), pack(paths)])
+        row = pack(paths)
+        index.match(row)
+        self.assertEqual([f["codes"][0]["episode"] for f in row["files"]], [101,103,102,104,105])
+        row = tail([106,107,108,108,109,110])
+        index.match(row)
+        self.assertEqual([f["codes"][0]["episode"] for f in row["files"]], [106,107,108,108,109,110])
+        index.episodes[1][2,1] = "Another season"
+        for nums in ([106,107,108,110,110], [105,106,107,108,109]):
+            row = tail(nums)
+            index.match(row)
+            self.assertFalse(any(f["codes"] for f in row["files"]))
+        another = pack([f"S02E{i+1}" for i in range(5)])
+        index.match(another)
+        self.assertTrue(all(f["codes"][0]["season"] == 2 for f in another["files"]))
+
+    def test_root_does_not_infer_across_gaps_or_duplicate_targets(self):
+        eps = [(1,i+5,name) for i,name in enumerate(["První cesta","Návrat domů","Velký závod","Další cesta"],1)]
+        group = ["S02E01 První cesta","S02E02 Návrat domů","S02E03 Velký závod"]
+        for last in ("S02E05", "S02E04 Velký závod"):
+            self.assertEqual(self.match(group+[last],eps), [[(2,1)],[(2,2)],[(2,3)],[(2,int(last[5]))]])
+
     def test_unrelated_reference(self):
         self.assertEqual(self.match(["E01"], ref=42), [[]])
 

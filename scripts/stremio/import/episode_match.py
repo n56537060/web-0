@@ -173,6 +173,7 @@ class SeriesIndex:
         self.season_names = {}
         self.offsets = {}
         self.methods = Counter()
+        self.confirmed = defaultdict(set)
         self.episodes = defaultdict(dict)
 
     def add(self, row):
@@ -218,6 +219,12 @@ class SeriesIndex:
                 continue
             for local, files in numbered_groups(row["files"]).items():
                 ranges[root, season][local].update(files.values())
+            # Record title-confirmed boundaries before processing absolute numbers.
+            # Do not transfer a numbering offset from one release to another.
+            if ids[0] == root and self.episodes.get(root):
+                resolve(row["files"], self.series[root], row["title"], None, self.episodes[root])
+                changes = root_changes(row["files"], self.episodes[root])
+                self.confirmed[root].update(key for key, method in changes.values() if method == "title")
         self.offsets.clear()
         for (root, season), groups in ranges.items():
             if season is None or len(groups) < 2:
@@ -261,6 +268,14 @@ class SeriesIndex:
             resolve(files, self.series[root], row["title"], season, episodes)
         if ids[0] in self.parents and season is not None:
             self.restore_groups(row, original, root, season, ids[0])
+
+        elif ids[0] == root and root in self.series and episodes:
+            changes = root_changes(files, episodes)
+            changes.update(absolute_tail(files, episodes, self.confirmed.get(root)))
+            for i, ((sn, number), method) in changes.items():
+                files[i]["codes"] = [{"season": sn, "episode": number}]
+                files[i]["match_method"] = method
+                self.methods[method] += 1
 
     def restore_groups(self, row, groups, root, season, ref):
         files = row["files"]
@@ -334,3 +349,73 @@ def numbered_groups(files):
             if code["season"] and code["episode"]:
                 groups[code["season"]][i] = code["episode"]
     return groups
+
+
+def root_changes(files, episodes):
+    """Align a complete folder using unique titles from the whole series."""
+    groups = defaultdict(dict)
+    for i, file in enumerate(files):
+        if file["preview"] or len(file["codes"]) != 1:
+            continue
+        folder, _, _ = file["path"].replace("\\", "/").rpartition("/")
+        code = file["codes"][0]
+        groups[folder, code["season"]][i] = code["episode"]
+    complete = [(sn, group) for (_, sn), group in groups.items()
+                if len(group) >= 3 and set(group.values()) == set(range(1, len(group)+1))]
+    if not complete:
+        return {}
+    labels = defaultdict(set)
+    for key, title in episodes.items():
+        name = normalize(title or "")
+        if meaningful(name):
+            labels[name].add(key)
+    changes = {}
+    for local, group in complete:
+        hits = {}
+        for i in group:
+            stem = re.split(r"[/\\]", files[i]["path"])[-1].rsplit(".", 1)[0]
+            words = normalize(stem).split()
+            for start in range(min(25, len(words))):
+                candidates = labels.get(" ".join(words[start:]))
+                if candidates:
+                    if len(candidates) == 1:
+                        hits[i] = next(iter(candidates))
+                    break
+        if len(hits) < 3:
+            continue
+        votes = Counter((s, n-group[i]) for i, (s,n) in hits.items())
+        (season, offset), support = votes.most_common(1)[0]
+        if support < .6 * len(group):
+            continue
+        expected = {i: (season, n+offset) for i, n in group.items()}
+        actual = expected | hits
+        # Allow swapped titles only if they form a permutation of the same range.
+        if set(actual.values()) != set(expected.values()) or not all(episodes.get(k) for k in actual.values()):
+            continue
+        for i, key in actual.items():
+            if key != (local, group[i]):
+                changes[i] = key, "title" if i in hits else "title-offset"
+    return changes
+
+
+def absolute_tail(files, episodes, confirmed):
+    """Only accept a contiguous suffix ending exactly at the last CSFD episode."""
+    if not confirmed:
+        return {}
+    numbers = {}
+    for i, file in enumerate(files):
+        if file["preview"]:
+            continue
+        stem = re.split(r"[/\\]", file["path"])[-1].rsplit(".", 1)[0]
+        match = re.match(r"^\D+?\s+-\s+(\d{3,4})\s+-", stem)
+        if match:
+            numbers[i] = int(match[1])
+            if file["codes"] and file["codes"] != [{"season": 1, "episode": numbers[i]}]:
+                return {}
+    ids = set(numbers.values())
+    if len(ids) < 5 or min(ids) <= 1 or (1, min(ids)-1) not in confirmed:
+        return {}
+    end = max((n for (s,n), name in episodes.items() if s == 1 and name), default=0)
+    if ids != set(range(min(ids), end+1)) or not all(episodes.get((1,n)) for n in ids):
+        return {}
+    return {i: ((1,n), "absolute") for i,n in numbers.items() if not files[i]["codes"]}
