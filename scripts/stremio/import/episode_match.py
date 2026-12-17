@@ -313,7 +313,7 @@ class SeriesIndex:
                 self.methods[method] += 1
 
         if uncoded and episodes and root in self.series:
-            recover_numbered_titles(uncoded, row, self.series[root], episodes)
+            recover_by_title_and_number(uncoded, row, self.series[root], episodes)
 
         if ids[0] == root and root in self.series and episodes:
             if root in self.plans:
@@ -818,7 +818,7 @@ def absolute_tail(files, episodes, confirmed):
     return {i: ((1,n), "absolute") for i,n in numbers.items() if not files[i]["codes"]}
 
 
-def recover_numbered_titles(files, row, title, episodes):
+def recover_by_title_and_number(files, row, title, episodes):
     """Only fill gaps when the number outside the exact title agrees with CSFD."""
     missing = [f for f in files if not f["codes"]]
     if not missing:
@@ -826,10 +826,11 @@ def recover_numbered_titles(files, row, title, episodes):
     labels = defaultdict(list)
     for key, name in episodes.items():
         label = normalize(name or "")
-        if re.search(r"\b\d+\b", label):
+        if label:
             labels[label].append(key)
     if not labels:
         return
+    numeric_labels = [label for label in labels if re.search(r"\b\d+\b", label)]
     occupied = {(c["season"], c["episode"]) for f in row["files"] for c in f["codes"]}
     source = seasons(row["title"])
     proposals = defaultdict(list)
@@ -839,9 +840,14 @@ def recover_numbered_titles(files, row, title, episodes):
         if re.search(r"(?i)\d\s*[-+&]\s*e?\d{1,3}\b|\bs\d+e\d+", stem):
             continue
         text = " " + normalize(stem) + " "
-        hits = [label for label in labels if " " + label + " " in text]
+        # A release can use a shorter series name. Only drop the prefix if the
+        # whole suffix following the number is a known episode title.
+        hits = [label for label in numeric_labels if " " + label + " " in text]
         if not hits:
-            continue
+            match = re.fullmatch(r"(.+?) (\d{1,3}) (.+)", text.strip())
+            if not match or match[3] not in labels or not match[1].strip():
+                continue
+            hits = [match[3]]
         label = max(hits, key=len)
         if len(labels[label]) != 1 or any(" " + h + " " not in " " + label + " " for h in hits):
             continue

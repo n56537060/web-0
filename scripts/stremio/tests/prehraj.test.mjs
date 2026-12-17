@@ -59,6 +59,9 @@ test('real compiled Worker serves both types, returns direct CDN links and prese
     const {streams}=await (await get(path)).json();
     assert.equal(streams.length,2);
     assert.equal(streams[1].fileIdx,0);
+    assert.equal(streams[0].behaviorHints.bingeGroup,
+      path.includes('/series/') ? 'videoteka-prehraj-vt0-2' : undefined);
+    assert.equal(streams[1].behaviorHints.bingeGroup,'videoteka-'+source.torrent_id);
     for(const source of streams)assert.equal(source.name.includes('odvozené číslování'),path.includes('/series/'));
     assert.match(streams[0].name,/^Přehraj\.to · Full HD · 1,0 GB/);
     assert.match(streams[1].name,/^SKTorrent · Full HD · 1,0 GB/);
@@ -318,4 +321,32 @@ test('a later size match wins, partial searches and movies never relax size',asy
     },mode==='movie'?{episode:0,year:2026}:{});
     assert.deepEqual(result.extra.map(s=>s.url),mode==='hit'?['3']:[]);
   }
+});
+
+test('direct playback stays within a series across packs, alternate encodes and cache hits',async()=>{
+  const send=async url=>{
+    const id=new URL(url).pathname.split('/').pop().split('.')[0];
+    const videos=[41,42,43].map(n=>({
+      id:id+'-1-'+n,season:1,episode:n,title:'Výlet',
+      originalStreams:(n===41?[1,2]:[n]).map(k=>({
+        ...torrent(k),behaviorHints:{filename:n+'.Výlet.'+(k===2?'mkv':'avi'),bingeGroup:'videoteka-'+hashFor(k)}
+      }))
+    }));
+    return Response.json({meta:{match:{title:'Test'},videos}});
+  };
+  const provider={
+    search:async name=>name.startsWith('42.')?[file('42 Výlet Test',42,335596749)]:
+      name.endsWith('avi')||name.endsWith('mkv')?[file(name,name.endsWith('avi')?1:2)]:[],
+    resolve:async id=>'https://test.premiumcdn.net/'+id+'?expires=4102444800'
+  };
+  const worker=withPrehraj(null,['https://data.pages.dev'],send,()=>provider);
+  const env={PREHRAJ_TOKEN:'test-only'};
+  async function groups(id,n){
+    const res=await worker.fetch(new Request('https://test.pages.dev/stream/series/'+id+'-1-'+n+'.json'),env);
+    return (await res.json()).streams.map(s=>s.behaviorHints.bingeGroup);
+  }
+  const group='videoteka-prehraj-vt0-7';
+  assert.deepEqual(await groups('vt0-7',41),[group,group,'videoteka-'+hashFor(1),'videoteka-'+hashFor(2)]);
+  for(const n of [42,42,43]) assert.deepEqual(await groups('vt0-7',n),[group,'videoteka-'+hashFor(n)]);
+  assert.equal((await groups('vt0-8',42))[0],'videoteka-prehraj-vt0-8');
 });

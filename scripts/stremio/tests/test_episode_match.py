@@ -27,6 +27,16 @@ class Matching(unittest.TestCase):
         self.assertEqual(self.match(["2.řada/díl 4 Rychlá rota zasahuje část 1"], titles), [[]])
         self.assertEqual(self.match(["díl 14 Velký útěk část 2"], [(1, 14, "Velký útěk část 2")]), [[(1, 14)]])
 
+    def test_exact_episode_title_after_shortened_series_name(self):
+        titles = [(1, 1, "Jak nechala stát myslivce Mušku v lese"), (1, 2, "Jak potkala Beránka Kudrnu")]
+        files = ["Víla Amálka (01) Jak nechala stát myslivce Mušku v lese",
+                 "Víla Amálka (02) Jak potkala Beranka Kudrnu"]
+        self.assertEqual(self.match(files, titles), [[(1, 1)], [(1, 2)]])
+        self.assertEqual(self.match([files[0].replace("(01)", "(02)")], titles), [[]])
+        self.assertEqual(self.match([files[0], files[0]], titles), [[], []])
+        self.assertEqual(self.match([files[1]], titles + [(2, 2, titles[1][2])]), [[]])
+        self.assertEqual(self.match(["Víla Amálka (01) Jak nechala stát"], titles), [[]])
+
     def test_pack_range_and_file_order(self):
         eps = [(1, n, "Díl " + str(n)) for n in range(1, 21)]
         self.assertEqual(self.match(["Test.E06.1080p", "E01"], eps, "Test 1.- 2. serie"),

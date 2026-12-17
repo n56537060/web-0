@@ -196,6 +196,10 @@ export function withPrehraj(searchWorker, hosts, send=fetch, create=prehrajClien
       const client=create(env,requestFetch,session);
       const {extra,complete}=await extraStreams({...context,season:group.season,episode:group.episode,episodeTitle:group.title},streams,client,
         AbortSignal.timeout(10000),requestFetch.remaining);
+      // Keep direct playback across pack boundaries and alternate encodes.
+      if (!movie) {
+        for (const stream of extra) stream.behaviorHints.bingeGroup = 'videoteka-prehraj-' + id;
+      }
       const entry=complete && listing(extra,original);
       if(entry){
         remember(cache,path,entry);
