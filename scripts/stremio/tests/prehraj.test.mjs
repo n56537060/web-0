@@ -8,7 +8,7 @@ const source={path:'Zkouška (2026).mkv',size_label:'1.0 GB',file_index:0,
   torrent_id:'a'.repeat(40),season:0,episode:0,source_title:'1080p'};
 const file=(name,id=1,size=1073741824)=>({name,id,size});
 const movie={...context,title_id:1,available_at:'2026-01-01',sources:[source]};
-const series={...movie,title_id:2,sources:[{...source,season:1,episode:2,path:'Zkouška S01E02.mkv'}]};
+const series={...movie,title_id:2,sources:[{...source,season:1,episode:2,match_method:'range',path:'Zkouška S01E02.mkv'}]};
 test('binary sizes, comma, unit and invalid data',()=>{
   assert.equal(matchesSize('4,4 GB',4776453634),true);
   assert.equal(matchesSize('790.2 MB',828584755),true);
@@ -59,6 +59,7 @@ test('real compiled Worker serves both types, returns direct CDN links and prese
     const {streams}=await (await get(path)).json();
     assert.equal(streams.length,2);
     assert.equal(streams[1].fileIdx,0);
+    for(const source of streams)assert.equal(source.name.includes('odvozené číslování'),path.includes('/series/'));
     assert.equal(streams[1].size_label,undefined);
     assert.equal(downloads,searches);
     assert.equal(streams[0].url,'https://test.premiumcdn.net/test');
@@ -176,4 +177,24 @@ test('static fetch uses manual redirects and never follows a redirect',async()=>
   const result=await worker.fetch(new Request('https://test.pages.dev/stream/movie/vt0-1.json'),{});
   assert.equal(mode,'manual');
   assert.equal(result.status,503);
+});
+
+test('remove only diacritics from the API query and prefer the original episode title',async()=>{
+  const path='Malá mořská víla_S01E01_Skvělý Sebastian.mkv';
+  const client=prehrajClient({PREHRAJ_TOKEN:'test'},async url=>{
+    assert.equal(new URL(url).searchParams.get('phrase'),'Mala morska vila_S01E01_Skvely Sebastian.mkv');
+    return Response.json({code:200,payload:{data:[
+      file('Malá mořská víla S01E01 - Pohádková velryba',1),
+      file('Malá mořská víla S01E01 Skvělý Sebastian',2)
+    ]}});
+  });
+  const result=matchPrehraj({title:'Malá mořská víla',season:1,episode:1},
+    {path,size_label:'1.0 GB'},await client.search(path));
+  assert.equal(result.id,2);
+});
+test('remapped episodes require a matching filename even with matching local codes',()=>{
+  const path='Test S01E01 Zacatek cesty.mkv';
+  const result=matchPrehraj({title:'Test',season:8,episode:91},{path,size_label:'1 GB'},
+    [file('Test S01E01 Jiný díl',1),file('Test S01E01 Začátek cesty',2)]);
+  assert.equal(result.id,2);
 });

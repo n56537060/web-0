@@ -59,7 +59,7 @@ export function prehrajClient(env, send = fetch, session = {}) {
     throw Error('Session expired');
   }
   return {
-    search:(name,signal)=>api('search?'+new URLSearchParams({phrase:name,limit:'32',offset:'0'}),signal),
+    search:(name,signal)=>api('search?'+new URLSearchParams({phrase:name.normalize('NFD').replace(/\p{M}/gu,''),limit:'32',offset:'0'}),signal),
     async resolve(id,signal){
       const data=await api(id+'/download',signal);
       const url=new URL(data.download_link);
