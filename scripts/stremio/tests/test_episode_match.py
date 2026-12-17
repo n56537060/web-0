@@ -19,6 +19,14 @@ class Matching(unittest.TestCase):
         self.assertEqual([x["file_index"] for x in files], list(range(len(paths))))
         return [[(c["season"], c["episode"]) for c in f["codes"]] for f in files]
 
+    def test_numbers_inside_episode_titles(self):
+        titles = [(2, n, f"Rychlá rota zasahuje část {n}.") for n in range(1, 6)]
+        paths = [f"2.řada/díl {n} Rychlá rota zasahuje část {n}" for n in range(1, 6)]
+        self.assertEqual(self.match(paths, titles), [[(2, n)] for n in range(1, 6)])
+        self.assertEqual(self.match([paths[0], paths[0]], titles), [[], []])
+        self.assertEqual(self.match(["2.řada/díl 4 Rychlá rota zasahuje část 1"], titles), [[]])
+        self.assertEqual(self.match(["díl 14 Velký útěk část 2"], [(1, 14, "Velký útěk část 2")]), [[(1, 14)]])
+
     def test_pack_range_and_file_order(self):
         eps = [(1, n, "Díl " + str(n)) for n in range(1, 21)]
         self.assertEqual(self.match(["Test.E06.1080p", "E01"], eps, "Test 1.- 2. serie"),

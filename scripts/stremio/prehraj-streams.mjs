@@ -1,50 +1,86 @@
-import {matchPrehraj} from './prehraj-match.mjs';
+import {fallbackQuery,matchPrehraj,matchesSize} from './prehraj-match.mjs';
 import {prehrajClient} from './prehraj-client.mjs';
 
 // Count fetches at the transport boundary, including the static JSON, login and retries.
 function limitedFetch(send, remaining) {
-  return (url, options) => {
+  const request = (url, options) => {
     if (remaining <= 0) throw Error('Subrequest budget exhausted');
     remaining--;
     return send(url, options);
   };
+  request.remaining = () => remaining;
+  return request;
 }
 
-export async function extraStreams(context, streams, provider, signal) {
-  const searches = new Map(), links = new Map(), results = [];
-  let cursor = 0, complete = true, stop = false;
-  async function next() {
-    while (!stop && !signal.aborted && cursor < streams.length) {
-      const index = cursor++, stream = streams[index];
-      const path = stream.behaviorHints?.filename;
-      if (!stream.infoHash || !path || !stream.size_label) continue;
-      try {
-        if (!searches.has(path)) searches.set(path, provider.search(path,signal));
-        const items = await searches.get(path);
-        if (!Array.isArray(items)) throw Error('Invalid search response');
-        const match = matchPrehraj(context,{path,size_label:stream.size_label},items);
-        const id = String(match?.id);
-        if (!/^[1-9]\d{0,15}$/.test(id)) continue;
-        if (!links.has(id)) links.set(id, provider.resolve(id,signal));
-        const url = await links.get(id);
-        results[index] = {id,stream:{
-          name:stream.name.replace(/^SKTorrent/, 'Přehraj.to'), description:match.name,
-          url, behaviorHints:{filename:path,videoSize:Number(match.size),
-            notWebReady:!path.toLowerCase().endsWith('.mp4')}
-        }};
-      } catch {
-        complete = false;
-        // Already started work can finish. No further searches after a provider failure.
-        stop = true;
+export async function extraStreams(context, streams, provider, signal, remaining = () => Infinity) {
+  const sources = streams.filter(s=>s.infoHash && s.behaviorHints?.filename && s.size_label);
+  const names = [...new Set(sources.map(s=>s.behaviorHints.filename))];
+  if (!names.length) return {extra:[],complete:true};
+  let complete = true;
+
+  // Preserve input order even when responses arrive out of order.
+  async function parallel(values, run) {
+    const results = [];
+    let cursor = 0, stop = false;
+    async function next() {
+      while (!stop && !signal.aborted && cursor < values.length) {
+        const i = cursor++;
+        try { results[i] = await run(values[i]); }
+        catch { complete = false; stop = true; }
       }
     }
+    await Promise.all(Array.from({length:Math.min(3,values.length)},next));
+    return results;
   }
-  await Promise.all(Array.from({length:Math.min(3,streams.length)},next));
-  const unique = new Map();
-  for (const result of results) {
-    if (result && !unique.has(result.id)) unique.set(result.id,result.stream);
+
+  async function search(name) {
+    const data = await provider.search(name,signal);
+    if (!Array.isArray(data)) throw Error('Invalid search response');
+    return data.filter(item=>/^[1-9]\d{0,15}$/.test(String(item?.id)));
   }
-  return {extra:[...unique.values()],complete:complete && !signal.aborted};
+
+  function select(items) {
+    const selected = new Map(), buckets = new Map();
+    for (const stream of sources) {
+      const path = stream.behaviorHints.filename;
+      const size_label = stream.size_label;
+      if (!buckets.has(size_label)) buckets.set(size_label,items.filter(item=>matchesSize(size_label,Number(item.size))));
+      const match = matchPrehraj(context,{path,size_label},buckets.get(size_label));
+      if (!match) continue;
+      const id = String(match.id);
+      if (!selected.has(id)) selected.set(id,{stream,path,match});
+    }
+    return selected;
+  }
+
+  // For large lists reserve enough calls to resolve matches already found.
+  const items = [];
+  let selected = new Map(), cursor = 0;
+  while (cursor < names.length && complete && !signal.aborted) {
+    const room = remaining() - selected.size;
+    if (room < 2) { complete = false; break; }
+    const batch = names.slice(cursor,cursor+Math.floor(room/2));
+    items.push(...(await parallel(batch,search)).flat());
+    cursor += batch.length;
+    selected = select(items);
+  }
+  if (!selected.size && complete && !signal.aborted) {
+    const query = fallbackQuery(context);
+    if (query && !names.some(name=>name.toLowerCase()===query)) {
+      selected = select((await parallel([query],search)).flat());
+    }
+  }
+
+  const extra = await parallel([...selected.keys()],async id=>{
+    const {stream,path,match} = selected.get(id);
+    const url = await provider.resolve(id,signal);
+    return {
+      name:stream.name.replace(/^SKTorrent/, 'Přehraj.to'), description:match.name,
+      url, behaviorHints:{filename:path,videoSize:Number(match.size),
+        notWebReady:!path.toLowerCase().endsWith('.mp4')}
+    };
+  });
+  return {extra:extra.filter(Boolean),complete:complete && !signal.aborted};
 }
 
 function listing(extra,original) {
@@ -139,8 +175,8 @@ export function withPrehraj(searchWorker, hosts, send=fetch, create=prehrajClien
       if(!context || request.method==='HEAD' || !enabled)
         return reply(original);
       const client=create(env,requestFetch,session);
-      const {extra,complete}=await extraStreams({...context,season:group.season,episode:group.episode},streams,client,
-        AbortSignal.timeout(10000));
+      const {extra,complete}=await extraStreams({...context,season:group.season,episode:group.episode,episodeTitle:group.title},streams,client,
+        AbortSignal.timeout(10000),requestFetch.remaining);
       const entry=complete && listing(extra,original);
       if(entry){
         remember(cache,path,entry);

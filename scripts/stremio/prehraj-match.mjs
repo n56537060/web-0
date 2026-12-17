@@ -36,11 +36,21 @@ function titleMatches(context, filename, candidate, series) {
   });
 }
 
+export function fallbackQuery(context) {
+  const title = words(context.title);
+  if (!title) return '';
+  if (!context.episode) return context.year ? title + ' ' + context.year : '';
+  const code = 's' + String(context.season).padStart(2,'0') + 'e' + String(context.episode).padStart(2,'0');
+  return title + ' ' + (words(context.episodeTitle) || code);
+}
+
 export function matchPrehraj(context, source, items) {
   const filename = source.path.split(/[\\/]/).at(-1);
   const series = Number(context.episode) > 0;
   const sourceTags = series ? episodeTags(filename) : [];
   const expected = sourceTags.length === 1 ? sourceTags[0] : null;
+  const episode = series && words(context.episodeTitle);
+  const titles = episode ? [context.title,...(context.aliases ?? [])].map(words).filter(Boolean) : [];
   let best = null, priority = 0;
   for (const item of items) {
     const bytes = Number(item.size);
@@ -48,9 +58,16 @@ export function matchPrehraj(context, source, items) {
     const name = item.name.trim();
     if (/\b(?:trailer|teaser|bonus|sample|ukazka)\b/.test(words(name))) continue;
     const tags = episodeTags(name);
-    const rank = name === filename ? 3 : words(stem(name)) === words(stem(filename)) ? 2 : 1;
+    let rank = name === filename ? 5 : words(stem(name)) === words(stem(filename)) ? 4 : 1;
+    if (episode && rank === 1) {
+      const text = ' ' + words(stem(name)) + ' ';
+      if (text.includes(' ' + episode + ' ')) {
+        rank = titles.some(t => text.includes(' ' + t + ' ')) ? 3 : 2;
+      }
+    }
     if (series) {
-      if (!tags.length && rank > 1) {
+      if (tags.length > 1 || (tags.length && /^(?:\s*[-–+&]\s*(?:e)?\d|[ ._]*e\d)/i.test(name.slice(tags[0].index + tags[0][0].length)))) continue;
+      if ((!tags.length && rank > 1) || rank === 2 || rank === 3) {
         if (rank > priority) { best = item; priority = rank; }
         continue;
       }
@@ -61,7 +78,6 @@ export function matchPrehraj(context, source, items) {
           +context.episode !== +expected[3]) && rank === 1) continue;
       if (Number(tag[1] ?? tag[2]) !== Number(expected ? expected[1] ?? expected[2] : context.season)) continue;
       if (+tag[3] !== Number(expected ? expected[3] : context.episode)) continue;
-      if (/^(?:\s*[-–+&]\s*(?:e)?\d|[ ._]*e\d)/i.test(name.slice(tag.index + tag[0].length))) continue;
     } else {
       const years = words(name).match(/\b(?:19|20)\d{2}\b/g) ?? [];
       if (tags.length || ((rank === 1 || years.length) && !years.includes(String(context.year)))) continue;

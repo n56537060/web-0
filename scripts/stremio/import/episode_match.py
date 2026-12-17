@@ -253,6 +253,7 @@ class SeriesIndex:
             return
         root, season = self.parents.get(ids[0], (ids[0], None))
         files = row["files"]
+        uncoded = [f for f in files if not f["preview"] and not f["codes"]]
         episodes = self.episodes.get(root, {})
         # With no CSFD episodes or season number, retain the original file-based numbering.
         if ids[0] in self.parents and (season is not None or episodes):
@@ -276,6 +277,9 @@ class SeriesIndex:
                 files[i]["codes"] = [{"season": sn, "episode": number}]
                 files[i]["match_method"] = method
                 self.methods[method] += 1
+
+        if uncoded and episodes and root in self.series:
+            recover_numbered_titles(uncoded, row, self.series[root], episodes)
 
     def restore_groups(self, row, groups, root, season, ref):
         files = row["files"]
@@ -419,3 +423,43 @@ def absolute_tail(files, episodes, confirmed):
     if ids != set(range(min(ids), end+1)) or not all(episodes.get((1,n)) for n in ids):
         return {}
     return {i: ((1,n), "absolute") for i,n in numbers.items() if not files[i]["codes"]}
+
+
+def recover_numbered_titles(files, row, title, episodes):
+    """Only fill gaps when the number outside the exact title agrees with CSFD."""
+    missing = [f for f in files if not f["codes"]]
+    if not missing:
+        return
+    labels = defaultdict(list)
+    for key, name in episodes.items():
+        label = normalize(name or "")
+        if re.search(r"\b\d+\b", label):
+            labels[label].append(key)
+    if not labels:
+        return
+    occupied = {(c["season"], c["episode"]) for f in row["files"] for c in f["codes"]}
+    source = seasons(row["title"])
+    proposals = defaultdict(list)
+    for f in missing:
+        path = f["path"]
+        stem = re.split(r"[/\\]", path)[-1].rsplit(".", 1)[0]
+        if re.search(r"(?i)\d\s*[-+&]\s*e?\d{1,3}\b|\bs\d+e\d+", stem):
+            continue
+        text = " " + normalize(stem) + " "
+        hits = [label for label in labels if " " + label + " " in text]
+        if not hits:
+            continue
+        label = max(hits, key=len)
+        if len(labels[label]) != 1 or any(" " + h + " " not in " " + label + " " for h in hits):
+            continue
+        key = labels[label][0]
+        hints = seasons(path) or (source if len(source) == 1 else set())
+        if key in occupied or (hints and hints != {key[0]}):
+            continue
+        rest = text.replace(" " + label + " ", " ", 1)
+        parsed = parse(rest + ".mkv", normalize(title))
+        if parsed and parsed[0] and parsed[0] == key[1]:
+            proposals[key].append(f)
+    for (sn, number), candidates in proposals.items():
+        if len(candidates) == 1:
+            candidates[0]["codes"] = [{"season": sn, "episode": number}]

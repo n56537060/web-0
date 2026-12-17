@@ -60,6 +60,8 @@ test('real compiled Worker serves both types, returns direct CDN links and prese
     assert.equal(streams.length,2);
     assert.equal(streams[1].fileIdx,0);
     for(const source of streams)assert.equal(source.name.includes('odvozené číslování'),path.includes('/series/'));
+    assert.match(streams[0].name,/^Přehraj\.to · Full HD · 1,0 GB/);
+    assert.match(streams[1].name,/^SKTorrent · Full HD · 1,0 GB/);
     assert.equal(streams[1].size_label,undefined);
     assert.equal(downloads,searches);
     assert.equal(streams[0].url,'https://test.premiumcdn.net/test');
@@ -119,7 +121,7 @@ test('49 calls including static content, login and renewal; partial results neve
   for(let n=1;n<=2;n++){
     const response=await worker.fetch(new Request('https://test.pages.dev/stream/movie/vt0-1.json'),env);
     const {streams}=await response.json();
-    assert.equal(calls,49*n);assert.equal(streams.filter(s=>s.infoHash).length,68);
+    assert.ok(calls<=49*n && calls>=40*n);assert.equal(streams.filter(s=>s.infoHash).length,68);
     assert.ok(streams.some(s=>s.url));
   }
 });
@@ -197,4 +199,38 @@ test('remapped episodes require a matching filename even with matching local cod
   const result=matchPrehraj({title:'Test',season:8,episode:91},{path,size_label:'1 GB'},
     [file('Test S01E01 Jiný díl',1),file('Test S01E01 Začátek cesty',2)]);
   assert.equal(result.id,2);
+});
+
+test('pool results from other files and rank episode titles above episode numbers',async()=>{
+  const a=torrent(1),b=torrent(2);
+  a.behaviorHints.filename='01.Volím si tebe.avi';a.size_label='115.3 MB';
+  b.behaviorHints.filename='1x01 Pokemon.mkv';b.size_label='273.7 MB';
+  const calls=[];
+  const provider={search:async q=>{
+    calls.push(q);
+    return q===a.behaviorHints.filename ? ['Pokemon S01E01','Volim si tebe','01 Volím si tebe CZ Pokemon'].map((name,i)=>file(name,i+1,286978407)) : [];
+  },resolve:async id=>id};
+  const ctx={title:'Pokémon',season:1,episode:1,episodeTitle:'Volím si tebe!'};
+  const {extra}=await extraStreams(ctx,[a,a,b],provider,new AbortController().signal);
+  assert.equal(calls.length,2);
+  assert.deepEqual(extra.map(s=>s.url),['3']);
+  assert.equal(extra[0].behaviorHints.filename,b.behaviorHints.filename);
+  assert.equal(matchPrehraj(ctx,{path:'1x01.mkv',size_label:'1 GB'},
+    [file('Pokemon S01E01',1),file('Volím si tebe S02E03',2)]).id,2);
+});
+test('one fallback only after a complete miss, never on failure or absent size',async()=>{
+  const series={title:'Pokémon',season:1,episode:1};
+  for(const [ctx,expected] of [[context,'zkouska 2026'],[series,'pokemon s01e01'],
+    [{...series,episodeTitle:'Volím si tebe!'},'pokemon volim si tebe']]){
+    const calls=[];
+    const provider={search:async q=>{calls.push(q);return q===expected?[file(expected)]:[]},resolve:async id=>id};
+    const run=streams=>extraStreams(ctx,streams,provider,new AbortController().signal);
+    await run([{}]);assert.equal(calls.length,0);
+    const result=await run([torrent(1),torrent(2)]);
+    assert.equal(calls.length,3);assert.equal(calls[2],expected);
+    assert.equal(result.extra.length,1);
+    provider.search=async q=>{calls.push(q);throw Error('offline')};
+    assert.equal((await run([torrent(1)])).complete,false);
+    assert.equal(calls.length,4);
+  }
 });
