@@ -63,8 +63,7 @@ jobs:
           node-version: '22'
       - name: Install build dependencies
         run: |
-          sudo apt-get update && sudo apt-get install -y postgresql-client fonts-dejavu-core
-          python3 -m pip install -r scripts/stremio/poster-requirements.txt
+          sudo apt-get update && sudo apt-get install -y postgresql-client
           python3 -m pip install rapidfuzz==3.14.7
       - name: Test exports and static addon
         run: |
@@ -106,27 +105,28 @@ jobs:
         with:
           name: stremio-poster-plan
           path: ${{ runner.temp }}/plan
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/poster-cache
-          key: posters-v1-${{ matrix.batch }}-${{ matrix.key }}
+          key: posters-v1-${{ matrix.batch }}-${{ matrix.key }}-${{ github.run_id }}
           restore-keys: posters-v1-${{ matrix.batch }}-
-      - name: Install image renderer
-        run: |
-          sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
-          python3 -m pip install -r scripts/stremio/poster-requirements.txt
-      - name: Render up to 500 posters
+      - id: svg
+        name: Assemble up to 500 SVG posters from cached or Git originals
         run: >-
           python3 scripts/stremio/poster_batches.py render
           --manifest "$RUNNER_TEMP/plan/batches/${{ matrix.batch }}.json"
           --cache "$RUNNER_TEMP/poster-cache"
           --output "$RUNNER_TEMP/posters"
-          --font /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
+      - uses: actions/cache/save@v4
+        if: steps.svg.outputs.new_originals == 'true'
+        with:
+          path: ${{ runner.temp }}/poster-cache
+          key: posters-v1-${{ matrix.batch }}-${{ matrix.key }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4
         with:
           name: stremio-posters-${{ matrix.batch }}
           path: ${{ runner.temp }}/posters
-          compression-level: 0
+          compression-level: 1
           retention-days: 1
   publish:
     permissions:
@@ -165,7 +165,7 @@ jobs:
           name: stremio-static-sites
           path: ${{ runner.temp }}/stremio-sites
           include-hidden-files: true
-          compression-level: 0
+          compression-level: 1
           retention-days: 1
       - name: Configure production stream bindings
         if: github.event_name == 'workflow_dispatch' && inputs.deploy && vars.STREMIO_PREHRAJ == 'true'

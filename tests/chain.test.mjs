@@ -45,7 +45,12 @@ test('real Git: one result branch per push, merge updated main, unchanged sitema
   assert.equal(await readFile(join(repeat,'pages','page.html'),'utf8'),'original result');
   assert.equal(await readFile(join(repeat,'README.md'),'utf8'),'first report');
   await writeFile(join(repeat,'README.md'),'second report');
+  const poster='a'.repeat(64);
+  await mkdir(join(repeat,'posters'));
+  await writeFile(join(repeat,'posters',poster),'image');
+  await writeFile(join(repeat,'posters',poster+'.tmp'),'partial');
   await publish({directory:repeat,target:'part-0001'});
+  assert.equal(await git(remote,['ls-tree','-r','--name-only','part-0001','posters'],{capture:true}),'posters/'+poster);
   assert.equal(await git(remote,['show','main:sitemap/map.xml'],{capture:true}),'<urlset>changed</urlset>');
   assert.equal(await git(remote,['show','part-0001:README.md'],{capture:true}),'second report');
   await mkdir(join(source,'templates'),{recursive:true});
